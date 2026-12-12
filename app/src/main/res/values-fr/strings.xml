@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">DevTools</string>
+    <string name="launcher_label">Options dév</string>
+    <string name="tile_label">Options dév</string>
+    <string name="tile_title">Raccourcis</string>
+    <string name="btn_adb_wifi_on">ADB Wi-Fi : ON</string>
+    <string name="btn_adb_wifi_off">ADB Wi-Fi : OFF</string>
+    <string name="btn_dev_options">Options dév</string>
+    <string name="btn_bluetooth">Bluetooth</string>
+    <string name="btn_wifi">Wi-Fi</string>
+    <string name="toast_adb_wifi_on">Débogage sans fil activé</string>
+    <string name="toast_adb_wifi_off">Débogage sans fil désactivé</string>
+    <string name="toast_adb_wifi_no_perm">Accordez WRITE_SECURE_SETTINGS via ADB pour le 1-clic</string>
+</resources>

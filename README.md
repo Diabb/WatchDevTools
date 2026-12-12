@@ -4,9 +4,11 @@ Quick-access Wear OS tile for developer settings. Provides shortcut buttons to D
 
 ## Features
 
+- **ADB Wi-Fi 1-Tap Toggle** - Toggle Wireless debugging (`adb_wifi_enabled`) directly from the tile after granting `WRITE_SECURE_SETTINGS` once via ADB; automatically falls back to opening Developer options if the permission is not granted
 - **Dev Options Shortcut** - Jump directly to Android Developer settings (for wireless debugging, USB debugging, etc.)
 - **Bluetooth Settings** - One-tap access to Bluetooth configuration
 - **Wi-Fi Settings** - Quick navigation to Wi-Fi setup
+- **Localized UI** - Supports English and French (`values-fr`)
 
 ## Installation
 
@@ -18,6 +20,12 @@ Install it on a Wear OS watch with wireless debugging:
 adb pair WATCH_IP:PAIRING_PORT
 adb connect WATCH_IP:DEBUG_PORT
 adb install -r WatchDevTools-1.0.apk
+```
+
+Optional: enable 1-tap `ADB Wi-Fi` toggling by granting `WRITE_SECURE_SETTINGS` once (persists across reboots):
+
+```bash
+adb shell pm grant com.fredapp.watchdevtools android.permission.WRITE_SECURE_SETTINGS
 ```
 
 If you installed an earlier test build that used the old package name, remove it first:

@@ -9,9 +9,11 @@ import android.util.Log
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
+import androidx.wear.protolayout.DimensionBuilders.ContainerDimension
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.sp
+import androidx.wear.protolayout.DimensionBuilders.wrap
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.LayoutElementBuilders.FontStyle
 import androidx.wear.protolayout.ModifiersBuilders
@@ -24,23 +26,20 @@ import com.google.common.util.concurrent.ListenableFuture
 
 // Bump this string whenever the layout schema changes - it forces the Wear OS
 // renderer to discard cached visuals and re-fetch from us.
-private const val RESOURCES_VERSION = "4"
+private const val RESOURCES_VERSION = "5"
 private const val TAG = "DevOptionsTile"
+private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
 private const val BUTTON_BG = 0xFF1F4A8C.toInt()
+private const val BUTTON_BG_ON = 0xFF1E7E34.toInt()
 private const val TITLE_COLOR = 0xFFAAAAAA.toInt()
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /**
- * Tile with three quick-toggle shortcuts: Dev options (for wireless debugging),
- * Bluetooth settings, and Wi-Fi settings. None of these can actually flip the
- * toggle from a third-party app on modern Android - Bluetooth and Wi-Fi both
- * require user consent - but landing on the right settings page is one tap
- * away from the toggle.
- *
- * Each button's [ActionBuilders.LaunchAction] points at the same
- * [LaunchDevOptionsActivity] with a string extra carrying the settings action;
- * that activity reads the extra and fires the matching Settings.ACTION_*.
+ * Tile providing a 1-tap Wireless debugging (ADB Wi-Fi) toggle (when
+ * `WRITE_SECURE_SETTINGS` is granted via ADB, otherwise falling back to
+ * Developer options), plus quick shortcuts to Developer options, Wi-Fi,
+ * and Bluetooth settings.
  */
 class DevOptionsTileService : TileService() {
 
@@ -63,8 +62,14 @@ class DevOptionsTileService : TileService() {
     ): ListenableFuture<Tile> {
         Log.i(TAG, "onTileRequest tileId=${requestParams.tileId}")
 
+        val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+        val adbLabel = getString(
+            if (isAdbWifiOn) R.string.btn_adb_wifi_on else R.string.btn_adb_wifi_off
+        )
+        val adbBgColor = if (isAdbWifiOn) BUTTON_BG_ON else BUTTON_BG
+
         val title = LayoutElementBuilders.Text.Builder()
-            .setText("Quick toggles")
+            .setText(getString(R.string.tile_title))
             .setFontStyle(
                 FontStyle.Builder()
                     .setSize(sp(12f))
@@ -73,16 +78,73 @@ class DevOptionsTileService : TileService() {
             )
             .build()
 
+        val secondaryRow = LayoutElementBuilders.Row.Builder()
+            .setWidth(wrap())
+            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
+            .addContent(
+                button(
+                    label = getString(R.string.btn_wifi),
+                    settingsAction = Settings.ACTION_WIFI_SETTINGS,
+                    clickId = "wifi",
+                    width = wrap(),
+                    textSizeSp = 14f,
+                    horizontalPaddingDp = 14f,
+                    verticalPaddingDp = 10f,
+                )
+            )
+            .addContent(horizontalSpacer(6))
+            .addContent(
+                button(
+                    label = getString(R.string.btn_bluetooth),
+                    settingsAction = Settings.ACTION_BLUETOOTH_SETTINGS,
+                    clickId = "bt",
+                    width = wrap(),
+                    textSizeSp = 14f,
+                    horizontalPaddingDp = 14f,
+                    verticalPaddingDp = 10f,
+                )
+            )
+            .build()
+
         val column = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setWidth(expand())
+            .setModifiers(
+                ModifiersBuilders.Modifiers.Builder()
+                    .setPadding(
+                        ModifiersBuilders.Padding.Builder()
+                            .setStart(dp(16f))
+                            .setEnd(dp(16f))
+                            .build()
+                    )
+                    .build()
+            )
             .addContent(title)
-            .addContent(verticalSpacer(10))
-            .addContent(button("Dev options", Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "dev"))
-            .addContent(verticalSpacer(10))
-            .addContent(button("Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS, "bt"))
-            .addContent(verticalSpacer(10))
-            .addContent(button("Wi-Fi", Settings.ACTION_WIFI_SETTINGS, "wifi"))
+            .addContent(verticalSpacer(6))
+            .addContent(
+                button(
+                    label = adbLabel,
+                    settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_ADB_WIFI,
+                    clickId = "adb_wifi",
+                    bgColor = adbBgColor,
+                    textSizeSp = 15f,
+                    horizontalPaddingDp = 16f,
+                    verticalPaddingDp = 10f,
+                )
+            )
+            .addContent(verticalSpacer(6))
+            .addContent(
+                button(
+                    label = getString(R.string.btn_dev_options),
+                    settingsAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                    clickId = "dev",
+                    textSizeSp = 15f,
+                    horizontalPaddingDp = 16f,
+                    verticalPaddingDp = 10f,
+                )
+            )
+            .addContent(verticalSpacer(6))
+            .addContent(secondaryRow)
             .build()
 
         val root = LayoutElementBuilders.Box.Builder()
@@ -117,14 +179,18 @@ class DevOptionsTileService : TileService() {
     }
 
     /**
-     * Build a pill-shaped clickable button. Each button launches
-     * [LaunchDevOptionsActivity] with the [settingsAction] passed through as a
-     * string extra; that activity does the actual `startActivity(Intent(action))`.
+     * Build a pill-shaped clickable button that launches [LaunchDevOptionsActivity]
+     * with [settingsAction] passed via [LaunchDevOptionsActivity.EXTRA_SETTINGS_ACTION].
      */
     private fun button(
         label: String,
         settingsAction: String,
         clickId: String,
+        bgColor: Int = BUTTON_BG,
+        width: ContainerDimension = expand(),
+        textSizeSp: Float = 18f,
+        horizontalPaddingDp: Float = 24f,
+        verticalPaddingDp: Float = 12f,
     ): LayoutElementBuilders.LayoutElement {
         val launchAction = ActionBuilders.LaunchAction.Builder()
             .setAndroidActivity(
@@ -150,20 +216,21 @@ class DevOptionsTileService : TileService() {
             .setText(label)
             .setFontStyle(
                 FontStyle.Builder()
-                    .setSize(sp(18f))
+                    .setSize(sp(textSizeSp))
                     .setColor(argb(WHITE))
                     .build()
             )
             .build()
 
         return LayoutElementBuilders.Box.Builder()
-            .setWidth(expand())
+            .setWidth(width)
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
             .setModifiers(
                 ModifiersBuilders.Modifiers.Builder()
                     .setClickable(clickable)
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
-                            .setColor(argb(BUTTON_BG))
+                            .setColor(argb(bgColor))
                             .setCorner(
                                 ModifiersBuilders.Corner.Builder()
                                     .setRadius(dp(26f))
@@ -173,10 +240,10 @@ class DevOptionsTileService : TileService() {
                     )
                     .setPadding(
                         ModifiersBuilders.Padding.Builder()
-                            .setStart(dp(24f))
-                            .setEnd(dp(24f))
-                            .setTop(dp(12f))
-                            .setBottom(dp(12f))
+                            .setStart(dp(horizontalPaddingDp))
+                            .setEnd(dp(horizontalPaddingDp))
+                            .setTop(dp(verticalPaddingDp))
+                            .setBottom(dp(verticalPaddingDp))
                             .build()
                     )
                     .build()
@@ -188,5 +255,10 @@ class DevOptionsTileService : TileService() {
     private fun verticalSpacer(heightDp: Int): LayoutElementBuilders.LayoutElement =
         LayoutElementBuilders.Spacer.Builder()
             .setHeight(dp(heightDp.toFloat()))
+            .build()
+
+    private fun horizontalSpacer(widthDp: Int): LayoutElementBuilders.LayoutElement =
+        LayoutElementBuilders.Spacer.Builder()
+            .setWidth(dp(widthDp.toFloat()))
             .build()
 }
