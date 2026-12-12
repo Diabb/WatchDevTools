@@ -26,4 +26,10 @@
     <string name="info_not_granted">Not granted</string>
     <string name="info_charging">Charging</string>
     <string name="info_discharging">Discharging</string>
+    <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
+    <string name="status_on">ON</string>
+    <string name="status_off">OFF</string>
+    <string name="btn_stay_awake">Stay awake</string>
+    <string name="toast_stay_awake_on">Stay awake ON (charging)</string>
+    <string name="toast_stay_awake_off">Stay awake OFF</string>
 </resources>

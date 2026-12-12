@@ -7,6 +7,7 @@ package com.fredapp.watchdevtools
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -15,35 +16,51 @@ import androidx.wear.tiles.TileService
 /**
  * No-UI launcher triggered by tile buttons.
  *
- * When invoked with [ACTION_TOGGLE_ADB_WIFI], toggles `Settings.Global.adb_wifi_enabled`
- * if `WRITE_SECURE_SETTINGS` has been granted via ADB; otherwise falls back to opening
- * Developer options so the user can toggle Wireless debugging manually.
+ * Handles 1-tap direct toggles for `ADB Wi-Fi` (`adb_wifi_enabled`) and
+ * `Stay awake` (`stay_on_while_plugged_in`) when `WRITE_SECURE_SETTINGS` has
+ * been granted via ADB; otherwise falls back to opening Developer options.
  *
- * For all other supported settings actions, routes directly to the requested Settings screen.
- * Always triggers a tile update so cached tile state stays in sync.
+ * For all other supported settings actions, routes directly to the requested
+ * Settings screen and triggers a tile update so cached state stays in sync.
  */
 class LaunchDevOptionsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val requestedAction = intent.getStringExtra(EXTRA_SETTINGS_ACTION)
-
-        if (requestedAction == ACTION_TOGGLE_ADB_WIFI) {
-            toggleAdbWifi()
-        } else {
-            openSettingsScreen(supportedSettingsAction(requestedAction))
+        when (val requestedAction = intent.getStringExtra(EXTRA_SETTINGS_ACTION)) {
+            ACTION_TOGGLE_ADB_WIFI -> toggleSecureGlobalSetting(
+                key = SETTING_ADB_WIFI_ENABLED,
+                onValue = 1,
+                toastOnRes = R.string.toast_adb_wifi_on,
+                toastOffRes = R.string.toast_adb_wifi_off,
+            )
+            ACTION_TOGGLE_STAY_AWAKE -> toggleSecureGlobalSetting(
+                key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+                onValue = STAY_AWAKE_PLUGGED_ALL,
+                toastOnRes = R.string.toast_stay_awake_on,
+                toastOffRes = R.string.toast_stay_awake_off,
+            )
+            else -> openSettingsScreen(supportedSettingsAction(requestedAction))
         }
 
         TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
         finish()
     }
 
-    private fun toggleAdbWifi() {
-        val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
-        val next = if (current == 1) 0 else 1
+    private fun toggleSecureGlobalSetting(
+        key: String,
+        onValue: Int,
+        toastOnRes: Int,
+        toastOffRes: Int,
+    ) {
+        val current = Settings.Global.getInt(contentResolver, key, 0)
+        val next = if (current != 0) 0 else onValue
         try {
-            Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
-            val toastRes = if (next == 1) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_off
-            Toast.makeText(this, toastRes, Toast.LENGTH_SHORT).show()
+            Settings.Global.putInt(contentResolver, key, next)
+            Toast.makeText(
+                this,
+                if (next != 0) toastOnRes else toastOffRes,
+                Toast.LENGTH_SHORT
+            ).show()
         } catch (_: SecurityException) {
             Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
             openSettingsScreen(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -67,7 +84,14 @@ class LaunchDevOptionsActivity : Activity() {
         /** Custom tile action to toggle Wireless debugging (`adb_wifi_enabled`). */
         const val ACTION_TOGGLE_ADB_WIFI = "toggle_adb_wifi"
 
+        /** Custom tile action to toggle Stay awake while charging (`stay_on_while_plugged_in`). */
+        const val ACTION_TOGGLE_STAY_AWAKE = "toggle_stay_awake"
+
         private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+        private const val STAY_AWAKE_PLUGGED_ALL =
+            BatteryManager.BATTERY_PLUGGED_AC or
+                BatteryManager.BATTERY_PLUGGED_USB or
+                BatteryManager.BATTERY_PLUGGED_WIRELESS
 
         private val SUPPORTED_SETTINGS_ACTIONS = setOf(
             Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,

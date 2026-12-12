@@ -25,6 +25,9 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.widget.Button
@@ -36,14 +39,24 @@ import java.net.Inet6Address
 import java.net.NetworkInterface
 import java.util.Locale
 
+private const val CARD_SURFACE = 0xFF1B1C1E.toInt()
+private const val SECTION_ACCENT = 0xFFA8C7FA.toInt()
+private const val LABEL_MUTED = 0xFF9AA0A6.toInt()
+private const val VALUE_PRIMARY = 0xFFF1F3F4.toInt()
+private const val BTN_PRIMARY_BG = 0xFF004A77.toInt()
+private const val BTN_PRIMARY_FG = 0xFFC2E7FF.toInt()
+private const val BTN_SECONDARY_BG = 0xFF282A2D.toInt()
+private const val BTN_SECONDARY_FG = 0xFFE3E3E3.toInt()
+
 /**
- * Lightweight, AMOLED-themed technical info screen displaying live network
+ * Material 3 dark AMOLED technical info screen displaying live network
  * details (IPv4, IPv6, gateway, DNS, Wi-Fi link/RSSI, MAC status), ADB flags,
- * battery telemetry, system build info, and RAM/storage usage.
+ * battery telemetry, system build info, and RAM/storage usage inside rounded cards.
  */
 class DeviceInfoActivity : Activity() {
 
     private lateinit var contentContainer: LinearLayout
+    private var currentCard: LinearLayout? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,7 +70,7 @@ class DeviceInfoActivity : Activity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(28), dp(20), dp(28))
+            setPadding(dp(16), dp(26), dp(16), dp(28))
         }
 
         val header = TextView(this).apply {
@@ -77,10 +90,18 @@ class DeviceInfoActivity : Activity() {
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(12), 0, dp(8))
+            setPadding(dp(4), dp(6), dp(4), dp(8))
         }
-        actions.addView(actionButton(getString(R.string.info_btn_refresh)) { refresh() })
-        actions.addView(actionButton(getString(R.string.info_btn_about)) { openSystemAbout() })
+        actions.addView(
+            actionButton(getString(R.string.info_btn_refresh), BTN_PRIMARY_BG, BTN_PRIMARY_FG) {
+                refresh()
+            }
+        )
+        actions.addView(
+            actionButton(getString(R.string.info_btn_about), BTN_SECONDARY_BG, BTN_SECONDARY_FG) {
+                openSystemAbout()
+            }
+        )
         root.addView(actions)
 
         scrollView.addView(root)
@@ -92,6 +113,7 @@ class DeviceInfoActivity : Activity() {
 
     private fun refresh() {
         contentContainer.removeAllViews()
+        currentCard = null
 
         val none = getString(R.string.info_none)
         val cm = getSystemService(ConnectivityManager::class.java)
@@ -99,8 +121,8 @@ class DeviceInfoActivity : Activity() {
         val caps = cm?.getNetworkCapabilities(activeNetwork)
         val linkProps = cm?.getLinkProperties(activeNetwork)
 
-        // Network section
-        addSection(getString(R.string.info_section_network))
+        // Network card
+        startCard(getString(R.string.info_section_network))
         val transport = when {
             caps == null -> none
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
@@ -143,21 +165,24 @@ class DeviceInfoActivity : Activity() {
         }
         addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden))
 
-        // ADB section
-        addSection(getString(R.string.info_section_adb))
+        // ADB & Dev flags card
+        startCard(getString(R.string.info_section_adb))
         val adbWifi = Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
         val adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
+        val stayAwake =
+            Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
         val hasSecurePerm =
             checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
         addRow("ADB Wi-Fi", if (adbWifi) "ON" else "OFF")
         addRow("ADB", if (adbUsb) "ON" else "OFF")
+        addRow(getString(R.string.btn_stay_awake), if (stayAwake) "ON" else "OFF")
         addRow(
             "WRITE_SECURE",
             getString(if (hasSecurePerm) R.string.info_granted else R.string.info_not_granted)
         )
 
-        // Battery section
-        addSection(getString(R.string.info_section_battery))
+        // Battery card
+        startCard(getString(R.string.info_section_battery))
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (batIntent != null) {
             val level = batIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -180,8 +205,8 @@ class DeviceInfoActivity : Activity() {
             }
         }
 
-        // Memory & Storage section
-        addSection(getString(R.string.info_section_memory))
+        // Memory & Storage card
+        startCard(getString(R.string.info_section_memory))
         val am = getSystemService(ActivityManager::class.java)
         if (am != null) {
             val memInfo = ActivityManager.MemoryInfo()
@@ -195,8 +220,8 @@ class DeviceInfoActivity : Activity() {
         val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
         addRow("Storage", String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb))
 
-        // System section
-        addSection(getString(R.string.info_section_system))
+        // System card
+        startCard(getString(R.string.info_section_system))
         addRow("Model", "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow("Patch", Build.VERSION.SECURITY_PATCH)
@@ -292,37 +317,74 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
-    private fun addSection(title: String) {
-        val tv = TextView(this).apply {
-            text = title.uppercase(Locale.getDefault())
-            setTextColor(0xFF6FA8DC.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(10), 0, dp(4))
+    private fun startCard(title: String) {
+        val cardBg = GradientDrawable().apply {
+            setColor(CARD_SURFACE)
+            cornerRadius = dp(16).toFloat()
         }
-        contentContainer.addView(tv)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(8)
+            }
+        }
+        val header = TextView(this).apply {
+            text = title.uppercase(Locale.getDefault())
+            setTextColor(SECTION_ACCENT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(4))
+        }
+        card.addView(header)
+        contentContainer.addView(card)
+        currentCard = card
     }
 
     private fun addRow(label: String, value: String) {
+        val labelPart = "$label: "
+        val styled = SpannableStringBuilder(labelPart + value).apply {
+            setSpan(
+                ForegroundColorSpan(LABEL_MUTED),
+                0,
+                labelPart.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            setSpan(
+                ForegroundColorSpan(VALUE_PRIMARY),
+                labelPart.length,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         val tv = TextView(this).apply {
-            text = "$label: $value"
-            setTextColor(0xFFE0E0E0.toInt())
+            text = styled
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(0, dp(2), 0, dp(2))
         }
-        contentContainer.addView(tv)
+        (currentCard ?: contentContainer).addView(tv)
     }
 
-    private fun actionButton(label: String, onClick: () -> Unit): Button {
+    private fun actionButton(
+        label: String,
+        bgColor: Int,
+        fgColor: Int,
+        onClick: () -> Unit,
+    ): Button {
         val bg = GradientDrawable().apply {
-            setColor(0xFF242629.toInt())
+            setColor(bgColor)
             cornerRadius = dp(22).toFloat()
         }
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(fgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
             background = bg
             setPadding(dp(14), dp(8), dp(14), dp(8))
             layoutParams = LinearLayout.LayoutParams(

@@ -8,16 +8,20 @@ import android.provider.Settings
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
-import androidx.wear.protolayout.DimensionBuilders.ContainerDimension
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
-import androidx.wear.protolayout.DimensionBuilders.sp
-import androidx.wear.protolayout.DimensionBuilders.wrap
 import androidx.wear.protolayout.LayoutElementBuilders
-import androidx.wear.protolayout.LayoutElementBuilders.FontStyle
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.material.Button
+import androidx.wear.protolayout.material.ButtonColors
+import androidx.wear.protolayout.material.Chip
+import androidx.wear.protolayout.material.ChipColors
+import androidx.wear.protolayout.material.CompactChip
+import androidx.wear.protolayout.material.Text
+import androidx.wear.protolayout.material.Typography
+import androidx.wear.protolayout.material.layouts.PrimaryLayout
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.TileService
@@ -25,34 +29,57 @@ import com.google.common.util.concurrent.ListenableFuture
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
-// Bump this string whenever the layout schema changes - it forces the Wear OS
-// renderer to discard cached visuals and re-fetch from us.
-private const val RESOURCES_VERSION = "8"
+// Bump this string whenever the layout schema or mapped resources change.
+private const val RESOURCES_VERSION = "9"
 private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
-private const val BUTTON_BG_NEUTRAL = 0xFF242629.toInt()
-private const val BUTTON_BG_ADB_ON = 0xFFC85A00.toInt()
-private const val BUTTON_BG_ACTIVE = 0xFF1F4A8C.toInt()
-private const val TITLE_COLOR = 0xFFAAAAAA.toInt()
+private const val RES_ID_ADB = "ic_adb"
+private const val RES_ID_AWAKE = "ic_awake"
+private const val RES_ID_WIFI = "ic_wifi"
+private const val RES_ID_BLUETOOTH = "ic_bluetooth"
+private const val RES_ID_SETTINGS = "ic_settings"
+
+private const val SURFACE_DARK = 0xFF202124.toInt()
+private const val SURFACE_TONAL = 0xFF282A2D.toInt()
+private const val TEXT_ON_SURFACE = 0xFFE3E3E3.toInt()
+private const val TEXT_MUTED = 0xFF9AA0A6.toInt()
+private const val ACCENT_BLUE_TEXT = 0xFFA8C7FA.toInt()
+
+private const val ADB_ON_BG = 0xFFB34700.toInt()
+private const val AWAKE_ON_BG = 0xFF1B5E20.toInt()
+private const val AWAKE_ON_FG = 0xFFC8E6C9.toInt()
+private const val RADIO_ON_BG = 0xFF004A77.toInt()
+private const val RADIO_ON_FG = 0xFFC2E7FF.toInt()
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /**
- * Tile providing a 1-tap Wireless debugging (ADB Wi-Fi) toggle (when
- * `WRITE_SECURE_SETTINGS` is granted via ADB, otherwise falling back to
- * Developer options), plus quick shortcuts to Developer options, Wi-Fi,
- * and Bluetooth settings.
+ * Material Wear OS tile offering 1-tap direct toggles (`ADB Wi-Fi` and `Stay awake`),
+ * quick-access circular icon buttons for Wi-Fi, Bluetooth, and Developer options,
+ * and a bottom compact chip to open [DeviceInfoActivity].
  */
 class DevOptionsTileService : TileService() {
 
     override fun onTileResourcesRequest(
         requestParams: RequestBuilders.ResourcesRequest
     ): ListenableFuture<ResourceBuilders.Resources> {
-        val resources = ResourceBuilders.Resources.Builder()
+        val builder = ResourceBuilders.Resources.Builder()
             .setVersion(RESOURCES_VERSION)
-            .build()
+
+        ICON_RESOURCES.forEach { (id, resId) ->
+            builder.addIdToImageMapping(
+                id,
+                ResourceBuilders.ImageResource.Builder()
+                    .setAndroidResourceByResId(
+                        ResourceBuilders.AndroidImageResourceByResId.Builder()
+                            .setResourceId(resId)
+                            .build()
+                    )
+                    .build()
+            )
+        }
 
         return CallbackToFutureAdapter.getFuture { completer ->
-            completer.set(resources)
+            completer.set(builder.build())
             "DevOptionsTileService#onTileResourcesRequest"
         }
     }
@@ -60,129 +87,117 @@ class DevOptionsTileService : TileService() {
     override fun onTileRequest(
         requestParams: RequestBuilders.TileRequest
     ): ListenableFuture<Tile> {
-        val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
-        val isWifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
-        val isBluetoothOn = Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
+        val deviceConfig = requestParams.deviceConfiguration
 
-        val adbLabel = getString(
-            if (isAdbWifiOn) R.string.btn_adb_wifi_on else R.string.btn_adb_wifi_off
-        )
-        val adbBgColor = if (isAdbWifiOn) BUTTON_BG_ADB_ON else BUTTON_BG_NEUTRAL
-        val wifiBgColor = if (isWifiOn) BUTTON_BG_ACTIVE else BUTTON_BG_NEUTRAL
-        val btBgColor = if (isBluetoothOn) BUTTON_BG_ACTIVE else BUTTON_BG_NEUTRAL
-        val titleText = if (isAdbWifiOn) {
-            localWifiIpv4() ?: getString(R.string.tile_title)
+        val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+        val isStayAwakeOn =
+            Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
+        val isWifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
+        val isBluetoothOn =
+            Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
+
+        val headerText = if (isAdbWifiOn) {
+            localWifiIpv4() ?: getString(R.string.app_name)
         } else {
-            getString(R.string.tile_title)
+            getString(R.string.app_name)
         }
 
-        val title = LayoutElementBuilders.Text.Builder()
-            .setText(titleText)
-            .setFontStyle(
-                FontStyle.Builder()
-                    .setSize(sp(12f))
-                    .setColor(argb(TITLE_COLOR))
-                    .build()
+        val primaryLabel = Text.Builder(this, headerText)
+            .setTypography(Typography.TYPOGRAPHY_CAPTION1)
+            .setColor(argb(if (isAdbWifiOn) ACCENT_BLUE_TEXT else TEXT_MUTED))
+            .build()
+
+        val adbChip = Chip.Builder(
+            this,
+            activityClickable("adb_wifi", settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_ADB_WIFI),
+            deviceConfig,
+        )
+            .setWidth(expand())
+            .setIconContent(RES_ID_ADB)
+            .setPrimaryLabelContent(getString(R.string.chip_adb_wifi_title))
+            .setSecondaryLabelContent(
+                getString(if (isAdbWifiOn) R.string.status_on else R.string.status_off)
+            )
+            .setChipColors(
+                ChipColors(
+                    argb(if (isAdbWifiOn) ADB_ON_BG else SURFACE_DARK),
+                    argb(if (isAdbWifiOn) WHITE else TEXT_ON_SURFACE),
+                )
             )
             .build()
 
-        val devRow = LayoutElementBuilders.Row.Builder()
-            .setWidth(wrap())
+        val actionRow = LayoutElementBuilders.Row.Builder()
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .addContent(
-                button(
-                    label = getString(R.string.btn_dev_options),
-                    settingsAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
-                    clickId = "dev",
-                    width = wrap(),
-                    textSizeSp = 14f,
-                    horizontalPaddingDp = 12f,
-                    verticalPaddingDp = 10f,
+                iconButton(
+                    clickId = "stay_awake",
+                    iconId = RES_ID_AWAKE,
+                    contentDesc = getString(R.string.btn_stay_awake),
+                    settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_STAY_AWAKE,
+                    bgColor = if (isStayAwakeOn) AWAKE_ON_BG else SURFACE_DARK,
+                    fgColor = if (isStayAwakeOn) AWAKE_ON_FG else TEXT_ON_SURFACE,
                 )
             )
             .addContent(horizontalSpacer(6))
             .addContent(
-                button(
-                    label = getString(R.string.btn_info),
-                    settingsAction = null,
-                    clickId = "info",
-                    targetClassName = "com.fredapp.watchdevtools.DeviceInfoActivity",
-                    width = wrap(),
-                    textSizeSp = 14f,
-                    horizontalPaddingDp = 12f,
-                    verticalPaddingDp = 10f,
-                )
-            )
-            .build()
-
-        val secondaryRow = LayoutElementBuilders.Row.Builder()
-            .setWidth(wrap())
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(
-                button(
-                    label = getString(R.string.btn_wifi),
-                    settingsAction = Settings.ACTION_WIFI_SETTINGS,
+                iconButton(
                     clickId = "wifi",
-                    bgColor = wifiBgColor,
-                    width = wrap(),
-                    textSizeSp = 14f,
-                    horizontalPaddingDp = 14f,
-                    verticalPaddingDp = 10f,
+                    iconId = RES_ID_WIFI,
+                    contentDesc = getString(R.string.btn_wifi),
+                    settingsAction = Settings.ACTION_WIFI_SETTINGS,
+                    bgColor = if (isWifiOn) RADIO_ON_BG else SURFACE_DARK,
+                    fgColor = if (isWifiOn) RADIO_ON_FG else TEXT_ON_SURFACE,
                 )
             )
             .addContent(horizontalSpacer(6))
             .addContent(
-                button(
-                    label = getString(R.string.btn_bluetooth),
-                    settingsAction = Settings.ACTION_BLUETOOTH_SETTINGS,
+                iconButton(
                     clickId = "bt",
-                    bgColor = btBgColor,
-                    width = wrap(),
-                    textSizeSp = 14f,
-                    horizontalPaddingDp = 14f,
-                    verticalPaddingDp = 10f,
+                    iconId = RES_ID_BLUETOOTH,
+                    contentDesc = getString(R.string.btn_bluetooth),
+                    settingsAction = Settings.ACTION_BLUETOOTH_SETTINGS,
+                    bgColor = if (isBluetoothOn) RADIO_ON_BG else SURFACE_DARK,
+                    fgColor = if (isBluetoothOn) RADIO_ON_FG else TEXT_ON_SURFACE,
                 )
             )
-            .build()
-
-        val column = LayoutElementBuilders.Column.Builder()
-            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .setWidth(expand())
-            .setModifiers(
-                ModifiersBuilders.Modifiers.Builder()
-                    .setPadding(
-                        ModifiersBuilders.Padding.Builder()
-                            .setStart(dp(16f))
-                            .setEnd(dp(16f))
-                            .build()
-                    )
-                    .build()
-            )
-            .addContent(title)
-            .addContent(verticalSpacer(6))
+            .addContent(horizontalSpacer(6))
             .addContent(
-                button(
-                    label = adbLabel,
-                    settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_ADB_WIFI,
-                    clickId = "adb_wifi",
-                    bgColor = adbBgColor,
-                    textSizeSp = 15f,
-                    horizontalPaddingDp = 16f,
-                    verticalPaddingDp = 10f,
+                iconButton(
+                    clickId = "dev",
+                    iconId = RES_ID_SETTINGS,
+                    contentDesc = getString(R.string.btn_dev_options),
+                    settingsAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                    bgColor = SURFACE_DARK,
+                    fgColor = TEXT_ON_SURFACE,
                 )
             )
-            .addContent(verticalSpacer(6))
-            .addContent(devRow)
-            .addContent(verticalSpacer(6))
-            .addContent(secondaryRow)
             .build()
 
-        val root = LayoutElementBuilders.Box.Builder()
-            .setWidth(expand())
-            .setHeight(expand())
+        val mainContent = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(column)
+            .setWidth(expand())
+            .addContent(adbChip)
+            .addContent(verticalSpacer(8))
+            .addContent(actionRow)
+            .build()
+
+        val infoChip = CompactChip.Builder(
+            this,
+            getString(R.string.btn_info),
+            activityClickable(
+                clickId = "info",
+                targetClassName = "com.fredapp.watchdevtools.DeviceInfoActivity",
+                settingsAction = null,
+            ),
+            deviceConfig,
+        )
+            .setChipColors(ChipColors(argb(SURFACE_TONAL), argb(TEXT_ON_SURFACE)))
+            .build()
+
+        val layoutRoot = PrimaryLayout.Builder(deviceConfig)
+            .setPrimaryLabelTextContent(primaryLabel)
+            .setContent(mainContent)
+            .setPrimaryChipContent(infoChip)
             .build()
 
         val tile = Tile.Builder()
@@ -193,7 +208,7 @@ class DevOptionsTileService : TileService() {
                         TimelineBuilders.TimelineEntry.Builder()
                             .setLayout(
                                 LayoutElementBuilders.Layout.Builder()
-                                    .setRoot(root)
+                                    .setRoot(layoutRoot)
                                     .build()
                             )
                             .build()
@@ -208,21 +223,29 @@ class DevOptionsTileService : TileService() {
         }
     }
 
-    /**
-     * Build a pill-shaped clickable button that launches [targetClassName]
-     * with optional [settingsAction] passed via [LaunchDevOptionsActivity.EXTRA_SETTINGS_ACTION].
-     */
-    private fun button(
-        label: String,
-        settingsAction: String?,
+    private fun iconButton(
         clickId: String,
+        iconId: String,
+        contentDesc: String,
+        settingsAction: String,
+        bgColor: Int,
+        fgColor: Int,
+    ): Button =
+        Button.Builder(
+            this,
+            activityClickable(clickId = clickId, settingsAction = settingsAction),
+        )
+            .setSize(dp(40f))
+            .setIconContent(iconId)
+            .setContentDescription(contentDesc)
+            .setButtonColors(ButtonColors(argb(bgColor), argb(fgColor)))
+            .build()
+
+    private fun activityClickable(
+        clickId: String,
+        settingsAction: String?,
         targetClassName: String = "com.fredapp.watchdevtools.LaunchDevOptionsActivity",
-        bgColor: Int = BUTTON_BG_NEUTRAL,
-        width: ContainerDimension = expand(),
-        textSizeSp: Float = 18f,
-        horizontalPaddingDp: Float = 24f,
-        verticalPaddingDp: Float = 12f,
-    ): LayoutElementBuilders.LayoutElement {
+    ): ModifiersBuilders.Clickable {
         val activityBuilder = ActionBuilders.AndroidActivity.Builder()
             .setPackageName(packageName)
             .setClassName(targetClassName)
@@ -236,57 +259,13 @@ class DevOptionsTileService : TileService() {
             )
         }
 
-        val launchAction = ActionBuilders.LaunchAction.Builder()
-            .setAndroidActivity(activityBuilder.build())
-            .build()
-
-        val clickable = ModifiersBuilders.Clickable.Builder()
+        return ModifiersBuilders.Clickable.Builder()
             .setId(clickId)
-            .setOnClick(launchAction)
-            .build()
-
-        val text = LayoutElementBuilders.Text.Builder()
-            .setText(label)
-            .setFontStyle(
-                FontStyle.Builder()
-                    .setSize(sp(textSizeSp))
-                    .setColor(argb(WHITE))
+            .setOnClick(
+                ActionBuilders.LaunchAction.Builder()
+                    .setAndroidActivity(activityBuilder.build())
                     .build()
             )
-            .build()
-
-        return LayoutElementBuilders.Box.Builder()
-            .setWidth(width)
-            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .setModifiers(
-                ModifiersBuilders.Modifiers.Builder()
-                    .setClickable(clickable)
-                    .setSemantics(
-                        ModifiersBuilders.Semantics.Builder()
-                            .setContentDescription(label)
-                            .build()
-                    )
-                    .setBackground(
-                        ModifiersBuilders.Background.Builder()
-                            .setColor(argb(bgColor))
-                            .setCorner(
-                                ModifiersBuilders.Corner.Builder()
-                                    .setRadius(dp(26f))
-                                    .build()
-                            )
-                            .build()
-                    )
-                    .setPadding(
-                        ModifiersBuilders.Padding.Builder()
-                            .setStart(dp(horizontalPaddingDp))
-                            .setEnd(dp(horizontalPaddingDp))
-                            .setTop(dp(verticalPaddingDp))
-                            .setBottom(dp(verticalPaddingDp))
-                            .build()
-                    )
-                    .build()
-            )
-            .addContent(text)
             .build()
     }
 
@@ -323,5 +302,15 @@ class DevOptionsTileService : TileService() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    companion object {
+        private val ICON_RESOURCES = mapOf(
+            RES_ID_ADB to R.drawable.ic_adb,
+            RES_ID_AWAKE to R.drawable.ic_awake,
+            RES_ID_WIFI to R.drawable.ic_wifi,
+            RES_ID_BLUETOOTH to R.drawable.ic_bluetooth,
+            RES_ID_SETTINGS to R.drawable.ic_settings,
+        )
     }
 }

@@ -49,6 +49,7 @@ kotlin {
 dependencies {
     implementation(libs.androidx.wear.tiles)
     implementation(libs.androidx.wear.protolayout)
+    implementation(libs.androidx.wear.protolayout.material)
     implementation(libs.guava.listenablefuture)
     implementation(libs.androidx.concurrent.futures)
 }
