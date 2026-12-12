@@ -17,6 +17,10 @@ android {
         versionName = "1.0.0"
     }
 
+    androidResources {
+        localeFilters += listOf("en", "fr")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -44,12 +48,8 @@ kotlin {
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.wear)
     implementation(libs.androidx.wear.tiles)
     implementation(libs.androidx.wear.protolayout)
-    implementation(libs.androidx.wear.protolayout.material)
-    implementation(libs.androidx.wear.protolayout.expression)
     implementation(libs.guava.listenablefuture)
     implementation(libs.androidx.concurrent.futures)
 }

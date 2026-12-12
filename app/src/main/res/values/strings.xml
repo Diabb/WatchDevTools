@@ -11,4 +11,19 @@
     <string name="toast_adb_wifi_on">Wireless debugging ON</string>
     <string name="toast_adb_wifi_off">Wireless debugging OFF</string>
     <string name="toast_adb_wifi_no_perm">Run pm grant WRITE_SECURE_SETTINGS for 1-tap toggle</string>
+    <string name="btn_info">Info</string>
+    <string name="info_title">Device info</string>
+    <string name="info_section_network">Network</string>
+    <string name="info_section_adb">ADB</string>
+    <string name="info_section_battery">Battery</string>
+    <string name="info_section_system">System</string>
+    <string name="info_section_memory">Memory</string>
+    <string name="info_btn_refresh">Refresh</string>
+    <string name="info_btn_about">About (MAC)</string>
+    <string name="info_mac_hidden">Hidden (Android 11+)</string>
+    <string name="info_none">None</string>
+    <string name="info_granted">Granted</string>
+    <string name="info_not_granted">Not granted</string>
+    <string name="info_charging">Charging</string>
+    <string name="info_discharging">Discharging</string>
 </resources>

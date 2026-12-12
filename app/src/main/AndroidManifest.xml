@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.type.watch" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
@@ -27,6 +29,13 @@
             android:label="@string/launcher_label"
             android:exported="true"
             android:theme="@android:style/Theme.NoDisplay"
+        />
+
+        <activity
+            android:name=".DeviceInfoActivity"
+            android:label="@string/info_title"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault"
         />
 
         <!--

@@ -11,4 +11,19 @@
     <string name="toast_adb_wifi_on">Débogage sans fil activé</string>
     <string name="toast_adb_wifi_off">Débogage sans fil désactivé</string>
     <string name="toast_adb_wifi_no_perm">Accordez WRITE_SECURE_SETTINGS via ADB pour le 1-clic</string>
+    <string name="btn_info">Infos</string>
+    <string name="info_title">Infos système</string>
+    <string name="info_section_network">Réseau</string>
+    <string name="info_section_adb">ADB</string>
+    <string name="info_section_battery">Batterie</string>
+    <string name="info_section_system">Système</string>
+    <string name="info_section_memory">Mémoire</string>
+    <string name="info_btn_refresh">Actualiser</string>
+    <string name="info_btn_about">À propos (MAC)</string>
+    <string name="info_mac_hidden">Masquée (Android 11+)</string>
+    <string name="info_none">Aucun</string>
+    <string name="info_granted">Accordée</string>
+    <string name="info_not_granted">Non accordée</string>
+    <string name="info_charging">En charge</string>
+    <string name="info_discharging">Sur batterie</string>
 </resources>
