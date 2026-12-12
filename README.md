@@ -1,14 +1,24 @@
 # WatchDevTools
 
-Quick-access Wear OS tile for developer settings. Provides shortcut buttons to Developer options, Bluetooth settings, and Wi-Fi settings - all one swipe away without navigating through the full settings menu.
+Quick-access Wear OS tile for developer settings, 1-tap Wireless debugging toggling, and live device/network diagnostics — all one swipe away without navigating through the full settings menu.
 
 ## Features
 
-- **ADB Wi-Fi 1-Tap Toggle** - Toggle Wireless debugging (`adb_wifi_enabled`) directly from the tile after granting `WRITE_SECURE_SETTINGS` once via ADB; automatically falls back to opening Developer options if the permission is not granted
-- **Dev Options Shortcut** - Jump directly to Android Developer settings (for wireless debugging, USB debugging, etc.)
-- **Bluetooth Settings** - One-tap access to Bluetooth configuration
-- **Wi-Fi Settings** - Quick navigation to Wi-Fi setup
-- **Localized UI** - Supports English and French (`values-fr`)
+- **ADB Wi-Fi 1-Tap Toggle** - Toggle Wireless debugging (`adb_wifi_enabled`) directly from the tile after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights in amber/orange (`#C85A00`) when active, displays the watch's local IPv4 address in the tile title, and automatically falls back to opening Developer options if the permission is not granted
+- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons highlight in blue (`#1F4A8C`) when active and use AMOLED dark charcoal (`#242629`) when inactive
+- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, scrollable via the rotating bezel) showing:
+  - **Network**: active transport, IPv4, IPv6, gateway, DNS, Wi-Fi RSSI/link speed/band, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
+  - **ADB**: `ADB Wi-Fi`, `ADB`, and `WRITE_SECURE_SETTINGS` grant status
+  - **Battery**: level, charging status, temperature, and voltage
+  - **Memory**: available/total RAM and internal storage
+  - **System**: model, Android/API version, security patch, build, and uptime
+- **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings
+- **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
+
+## Permissions
+
+- `ACCESS_NETWORK_STATE` & `ACCESS_WIFI_STATE`: read-only local network diagnostics (no `INTERNET` permission, zero network calls)
+- `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap `ADB Wi-Fi` toggling; never prompts at runtime and falls back cleanly if omitted
 
 ## Installation
 
@@ -82,10 +92,10 @@ Before publishing a release:
 
 ## Development Notes
 
-- The app uses `androidx.wear.tiles` and Protolayout for tile rendering
+- The app uses `androidx.wear.tiles` and Protolayout for tile rendering with no background services or polling (0% idle battery impact)
+- Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds (~481 KB release APK)
 - Resource caching is managed via `RESOURCES_VERSION`; bump this constant when layout schema changes
-- Tile buttons invoke `LaunchDevOptionsActivity`, which routes the appropriate Settings intent and immediately finishes
-- No UI is painted (NoDisplay theme) - the launcher activity exists only to bridge tile clicks to system intents
+- Tile buttons invoke `LaunchDevOptionsActivity` (NoDisplay theme) for Settings intents and ADB Wi-Fi toggling, or `DeviceInfoActivity` for live diagnostics
 
 ## Package
 
