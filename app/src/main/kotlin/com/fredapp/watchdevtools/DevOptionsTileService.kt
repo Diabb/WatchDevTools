@@ -26,12 +26,13 @@ import com.google.common.util.concurrent.ListenableFuture
 
 // Bump this string whenever the layout schema changes - it forces the Wear OS
 // renderer to discard cached visuals and re-fetch from us.
-private const val RESOURCES_VERSION = "5"
+private const val RESOURCES_VERSION = "6"
 private const val TAG = "DevOptionsTile"
 private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
 
-private const val BUTTON_BG = 0xFF1F4A8C.toInt()
-private const val BUTTON_BG_ON = 0xFF1E7E34.toInt()
+private const val BUTTON_BG_NEUTRAL = 0xFF242629.toInt()
+private const val BUTTON_BG_ADB_ON = 0xFFC85A00.toInt()
+private const val BUTTON_BG_WIFI_ON = 0xFF1F4A8C.toInt()
 private const val TITLE_COLOR = 0xFFAAAAAA.toInt()
 private const val WHITE = 0xFFFFFFFF.toInt()
 
@@ -63,10 +64,12 @@ class DevOptionsTileService : TileService() {
         Log.i(TAG, "onTileRequest tileId=${requestParams.tileId}")
 
         val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+        val isWifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
         val adbLabel = getString(
             if (isAdbWifiOn) R.string.btn_adb_wifi_on else R.string.btn_adb_wifi_off
         )
-        val adbBgColor = if (isAdbWifiOn) BUTTON_BG_ON else BUTTON_BG
+        val adbBgColor = if (isAdbWifiOn) BUTTON_BG_ADB_ON else BUTTON_BG_NEUTRAL
+        val wifiBgColor = if (isWifiOn) BUTTON_BG_WIFI_ON else BUTTON_BG_NEUTRAL
 
         val title = LayoutElementBuilders.Text.Builder()
             .setText(getString(R.string.tile_title))
@@ -86,6 +89,7 @@ class DevOptionsTileService : TileService() {
                     label = getString(R.string.btn_wifi),
                     settingsAction = Settings.ACTION_WIFI_SETTINGS,
                     clickId = "wifi",
+                    bgColor = wifiBgColor,
                     width = wrap(),
                     textSizeSp = 14f,
                     horizontalPaddingDp = 14f,
@@ -186,7 +190,7 @@ class DevOptionsTileService : TileService() {
         label: String,
         settingsAction: String,
         clickId: String,
-        bgColor: Int = BUTTON_BG,
+        bgColor: Int = BUTTON_BG_NEUTRAL,
         width: ContainerDimension = expand(),
         textSizeSp: Float = 18f,
         horizontalPaddingDp: Float = 24f,
