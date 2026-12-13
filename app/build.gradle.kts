@@ -11,7 +11,7 @@ android {
     defaultConfig {
         applicationId = "com.fredapp.watchdevtools"
         minSdk = 30
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
     }
@@ -32,12 +32,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    sourceSets {
-        getByName("main") {
-            java.srcDirs("src/main/kotlin")
-        }
-    }
 }
 
 kotlin {
@@ -49,7 +43,5 @@ kotlin {
 dependencies {
     implementation(libs.androidx.wear.tiles)
     implementation(libs.androidx.wear.protolayout)
-    implementation(libs.androidx.wear.protolayout.material)
-    implementation(libs.guava.listenablefuture)
-    implementation(libs.androidx.concurrent.futures)
+    implementation(libs.androidx.wear.protolayout.material3)
 }

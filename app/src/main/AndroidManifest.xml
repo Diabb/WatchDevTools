@@ -5,14 +5,16 @@
     <uses-feature android:name="android.hardware.type.watch" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
 
     <application
         android:label="@string/app_name"
-        android:icon="@drawable/ic_devtools"
-        android:roundIcon="@drawable/ic_devtools"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault">
 
         <meta-data
@@ -20,23 +22,30 @@
             android:value="true" />
 
         <!--
-            Hidden activity. Tile-only app - this activity is not listed in the
-            launcher, but it's triggered by the tile's buttons to fire the
-            Developer options intent and finish immediately.
+            No-UI trampoline activity triggered by tile buttons to open allowlisted
+            system Settings screens and finish immediately.
         -->
         <activity
             android:name=".LaunchDevOptionsActivity"
             android:label="@string/launcher_label"
             android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay"
         />
 
         <activity
             android:name=".DeviceInfoActivity"
-            android:label="@string/info_title"
             android:exported="true"
-            android:theme="@android:style/Theme.DeviceDefault"
-        />
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
         <!--
             Tile carousel shortcut. The user adds this manually via long-press on
