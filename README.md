@@ -1,14 +1,15 @@
 # WatchDevTools
 
-Quick-access Wear OS tile for developer settings, 1-tap Wireless debugging toggling, and live device/network diagnostics — all one swipe away without navigating through the full settings menu.
+Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging / Stay awake toggling, and live device/network diagnostics — from the app drawer, watch shortcut button, or one swipe away in the tile carousel.
 
 ## Features
 
-- **ADB Wi-Fi 1-Tap Toggle** - Toggle Wireless debugging (`adb_wifi_enabled`) directly from the tile after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights in amber/orange (`#C85A00`) when active, displays the watch's local IPv4 address in the tile title, and automatically falls back to opening Developer options if the permission is not granted
-- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons highlight in blue (`#1F4A8C`) when active and use AMOLED dark charcoal (`#242629`) when inactive
+- **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or Galaxy Watch button double-press) with live 1-tap toggles, Wi-Fi/Bluetooth/Developer options shortcuts, and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
+- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus system animation scales (`0x` / `1x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights active toggles, displays the watch's local IPv4 address when ADB Wi-Fi is on, and automatically falls back to opening Developer options if the permission is not granted
+- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons adopt Material 3 filled colors when active and tonal surface colors when inactive; tapping outside a button refreshes the tile on demand
 - **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, scrollable via the rotating bezel) showing:
-  - **Network**: active transport, IPv4, IPv6, gateway, DNS, Wi-Fi RSSI/link speed/band, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
-  - **ADB**: `ADB Wi-Fi`, `ADB`, and `WRITE_SECURE_SETTINGS` grant status
+  - **Network**: active transport, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Wi-Fi RSSI/link speed/band, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
+  - **ADB**: `ADB Wi-Fi`, `ADB`, `Stay awake`, `Animations`, and `WRITE_SECURE_SETTINGS` grant status
   - **Battery**: level, charging status, temperature, and voltage
   - **Memory**: available/total RAM and internal storage
   - **System**: model, Android/API version, security patch, build, and uptime
@@ -18,7 +19,8 @@ Quick-access Wear OS tile for developer settings, 1-tap Wireless debugging toggl
 ## Permissions
 
 - `ACCESS_NETWORK_STATE` & `ACCESS_WIFI_STATE`: read-only local network diagnostics (no `INTERNET` permission, zero network calls)
-- `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap `ADB Wi-Fi` toggling; never prompts at runtime and falls back cleanly if omitted
+- `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` *(optional)*: requested on demand only when tapping the `SSID` row in `DeviceInfoActivity` to read the connected Wi-Fi network name (Android requires location permission + Location enabled to unmask SSID)
+- `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap `ADB Wi-Fi` and `Stay awake` toggling; never prompts at runtime and falls back cleanly if omitted
 
 ## Installation
 
@@ -32,7 +34,7 @@ adb connect WATCH_IP:DEBUG_PORT
 adb install -r WatchDevTools-1.0.apk
 ```
 
-Optional: enable 1-tap `ADB Wi-Fi` toggling by granting `WRITE_SECURE_SETTINGS` once (persists across reboots):
+Optional: enable 1-tap `ADB Wi-Fi` and `Stay awake` toggling by granting `WRITE_SECURE_SETTINGS` once (persists across reboots):
 
 ```bash
 adb shell pm grant com.fredapp.watchdevtools android.permission.WRITE_SECURE_SETTINGS
@@ -46,16 +48,14 @@ adb uninstall com.fredapps.watchdevtools
 
 The 1.0 release package is `com.fredapp.watchdevtools`.
 
-## Add The Tile
+## Add The Tile (Optional)
 
-Add the tile to your Wear OS device manually:
+You can use **DevTools** directly from the app drawer, or also add the tile to your Wear OS carousel:
 
 1. Long-press on any existing tile in the tile carousel
 2. Tap **Add**
 3. Find and select **DevTools**
 4. The tile is now in your carousel
-
-No app drawer icon - this is purely a tile-based utility.
 
 ## Building
 
@@ -83,19 +83,18 @@ Before publishing a release:
 
 ## Configuration
 
-- **Min SDK:** 30 (Wear OS 7.0)
+- **Min SDK:** 30 (Wear OS 3.0+)
 - **Compile SDK:** 36
-- **Target SDK:** 35
+- **Target SDK:** 36
 - **Language:** Kotlin
-- **Architecture:** Wear OS Protolayout (tile-based UI)
+- **Architecture:** Wear OS ProtoLayout Material 3 (`Material3TileService`)
 - **Tested on:** Samsung Galaxy Watch6 Classic LTE SM-R965F
 
 ## Development Notes
 
-- The app uses `androidx.wear.tiles` and Protolayout for tile rendering with no background services or polling (0% idle battery impact)
-- Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds (~481 KB release APK)
-- Resource caching is managed via `RESOURCES_VERSION`; bump this constant when layout schema changes
-- Tile buttons invoke `LaunchDevOptionsActivity` (NoDisplay theme) for Settings intents and ADB Wi-Fi toggling, or `DeviceInfoActivity` for live diagnostics
+- The app uses `androidx.wear.tiles` (`Material3TileService`) and `androidx.wear.protolayout:protolayout-material3` with automatic inline resource registration and no background services
+- Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds (~618 KB unsigned release APK)
+- Privileged `Settings.Global` toggles run inside `DevOptionsTileService` via ProtoLayout `LoadAction` (protected by `BIND_TILE_PROVIDER`); `LaunchDevOptionsActivity` (NoDisplay theme) only opens allowlisted Settings screens, and `DeviceInfoActivity` displays live diagnostics
 
 ## Package
 

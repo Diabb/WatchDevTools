@@ -4,91 +4,98 @@
 
 package com.fredapp.watchdevtools
 
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.os.BatteryManager
 import android.provider.Settings
-import androidx.concurrent.futures.CallbackToFutureAdapter
+import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.wear.protolayout.ActionBuilders
-import androidx.wear.protolayout.ColorBuilders.argb
-import androidx.wear.protolayout.DimensionBuilders.dp
+import androidx.wear.protolayout.ActionBuilders.launchAction
 import androidx.wear.protolayout.DimensionBuilders.expand
+import androidx.wear.protolayout.DimensionBuilders.weight
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
-import androidx.wear.protolayout.ResourceBuilders
-import androidx.wear.protolayout.TimelineBuilders
-import androidx.wear.protolayout.material.Button
-import androidx.wear.protolayout.material.ButtonColors
-import androidx.wear.protolayout.material.Chip
-import androidx.wear.protolayout.material.ChipColors
-import androidx.wear.protolayout.material.CompactChip
-import androidx.wear.protolayout.material.Text
-import androidx.wear.protolayout.material.Typography
-import androidx.wear.protolayout.material.layouts.PrimaryLayout
+import androidx.wear.protolayout.TimelineBuilders.Timeline
+import androidx.wear.protolayout.layout.androidImageResource
+import androidx.wear.protolayout.layout.imageResource
+import androidx.wear.protolayout.material3.ButtonColors
+import androidx.wear.protolayout.material3.ButtonDefaults.filledButtonColors
+import androidx.wear.protolayout.material3.ButtonDefaults.filledTonalButtonColors
+import androidx.wear.protolayout.material3.ButtonGroupDefaults.DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS
+import androidx.wear.protolayout.material3.MaterialScope
+import androidx.wear.protolayout.material3.Typography
+import androidx.wear.protolayout.material3.button
+import androidx.wear.protolayout.material3.buttonGroup
+import androidx.wear.protolayout.material3.icon
+import androidx.wear.protolayout.material3.iconButton
+import androidx.wear.protolayout.material3.primaryLayout
+import androidx.wear.protolayout.material3.text
+import androidx.wear.protolayout.material3.textEdgeButton
+import androidx.wear.protolayout.modifiers.LayoutModifier
+import androidx.wear.protolayout.modifiers.clickable
+import androidx.wear.protolayout.modifiers.contentDescription
+import androidx.wear.protolayout.modifiers.loadAction
+import androidx.wear.protolayout.types.argb
+import androidx.wear.protolayout.types.layoutString
+import androidx.wear.tiles.Material3TileService
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders.Tile
-import androidx.wear.tiles.TileService
-import com.google.common.util.concurrent.ListenableFuture
+import androidx.wear.tiles.tile
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import kotlin.time.Duration.Companion.minutes
 
-// Bump this string whenever the layout schema or mapped resources change.
-private const val RESOURCES_VERSION = "9"
-private const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+internal const val STAY_AWAKE_PLUGGED_ALL =
+    BatteryManager.BATTERY_PLUGGED_AC or
+        BatteryManager.BATTERY_PLUGGED_USB or
+        BatteryManager.BATTERY_PLUGGED_WIRELESS
 
-private const val RES_ID_ADB = "ic_adb"
-private const val RES_ID_AWAKE = "ic_awake"
-private const val RES_ID_WIFI = "ic_wifi"
-private const val RES_ID_BLUETOOTH = "ic_bluetooth"
-private const val RES_ID_SETTINGS = "ic_settings"
-
-private const val SURFACE_DARK = 0xFF202124.toInt()
-private const val SURFACE_TONAL = 0xFF282A2D.toInt()
-private const val TEXT_ON_SURFACE = 0xFFE3E3E3.toInt()
-private const val TEXT_MUTED = 0xFF9AA0A6.toInt()
-private const val ACCENT_BLUE_TEXT = 0xFFA8C7FA.toInt()
+private const val CLICK_ADB_WIFI = "adb_wifi"
+private const val CLICK_STAY_AWAKE = "stay_awake"
+private const val CLICK_WIFI = "wifi"
+private const val CLICK_BLUETOOTH = "bt"
+private const val CLICK_DEV_OPTIONS = "dev"
+private const val CLICK_INFO = "info"
+private const val CLICK_REFRESH = "refresh"
 
 private const val ADB_ON_BG = 0xFFB34700.toInt()
 private const val AWAKE_ON_BG = 0xFF1B5E20.toInt()
 private const val AWAKE_ON_FG = 0xFFC8E6C9.toInt()
-private const val RADIO_ON_BG = 0xFF004A77.toInt()
-private const val RADIO_ON_FG = 0xFFC2E7FF.toInt()
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /**
- * Material Wear OS tile offering 1-tap direct toggles (`ADB Wi-Fi` and `Stay awake`),
- * quick-access circular icon buttons for Wi-Fi, Bluetooth, and Developer options,
- * and a bottom compact chip to open [DeviceInfoActivity].
+ * Material 3 Wear OS tile offering 1-tap direct toggles (`ADB Wi-Fi` and `Stay awake`)
+ * via [loadAction], quick-access icon buttons for Wi-Fi, Bluetooth, and Developer options,
+ * and a bottom edge button to open [DeviceInfoActivity].
  */
-class DevOptionsTileService : TileService() {
+class DevOptionsTileService : Material3TileService() {
 
-    override fun onTileResourcesRequest(
-        requestParams: RequestBuilders.ResourcesRequest
-    ): ListenableFuture<ResourceBuilders.Resources> {
-        val builder = ResourceBuilders.Resources.Builder()
-            .setVersion(RESOURCES_VERSION)
-
-        ICON_RESOURCES.forEach { (id, resId) ->
-            builder.addIdToImageMapping(
-                id,
-                ResourceBuilders.ImageResource.Builder()
-                    .setAndroidResourceByResId(
-                        ResourceBuilders.AndroidImageResourceByResId.Builder()
-                            .setResourceId(resId)
-                            .build()
-                    )
-                    .build()
+    override suspend fun MaterialScope.tileResponse(
+        requestParams: RequestBuilders.TileRequest
+    ): Tile {
+        when (requestParams.currentState.lastClickableId) {
+            CLICK_ADB_WIFI -> toggleSecureGlobalSetting(
+                key = SETTING_ADB_WIFI_ENABLED,
+                onValue = 1,
+                toastOnRes = R.string.toast_adb_wifi_on,
+                toastOffRes = R.string.toast_adb_wifi_off,
+            )
+            CLICK_STAY_AWAKE -> toggleSecureGlobalSetting(
+                key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+                onValue = STAY_AWAKE_PLUGGED_ALL,
+                toastOnRes = R.string.toast_stay_awake_on,
+                toastOffRes = R.string.toast_stay_awake_off,
             )
         }
 
-        return CallbackToFutureAdapter.getFuture { completer ->
-            completer.set(builder.build())
-            "DevOptionsTileService#onTileResourcesRequest"
-        }
-    }
-
-    override fun onTileRequest(
-        requestParams: RequestBuilders.TileRequest
-    ): ListenableFuture<Tile> {
-        val deviceConfig = requestParams.deviceConfiguration
-
+        val hasSecurePerm =
+            checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
+                PackageManager.PERMISSION_GRANTED
         val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
         val isStayAwakeOn =
             Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
@@ -102,184 +109,200 @@ class DevOptionsTileService : TileService() {
             getString(R.string.app_name)
         }
 
-        val primaryLabel = Text.Builder(this, headerText)
-            .setTypography(Typography.TYPOGRAPHY_CAPTION1)
-            .setColor(argb(if (isAdbWifiOn) ACCENT_BLUE_TEXT else TEXT_MUTED))
-            .build()
-
-        val adbChip = Chip.Builder(
-            this,
-            activityClickable("adb_wifi", settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_ADB_WIFI),
-            deviceConfig,
+        val inactiveColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
+        val adbActiveColors = ButtonColors(
+            containerColor = ADB_ON_BG.argb,
+            iconColor = WHITE.argb,
+            labelColor = WHITE.argb,
+            secondaryLabelColor = WHITE.argb,
         )
-            .setWidth(expand())
-            .setIconContent(RES_ID_ADB)
-            .setPrimaryLabelContent(getString(R.string.chip_adb_wifi_title))
-            .setSecondaryLabelContent(
-                getString(if (isAdbWifiOn) R.string.status_on else R.string.status_off)
-            )
-            .setChipColors(
-                ChipColors(
-                    argb(if (isAdbWifiOn) ADB_ON_BG else SURFACE_DARK),
-                    argb(if (isAdbWifiOn) WHITE else TEXT_ON_SURFACE),
-                )
-            )
-            .build()
-
-        val actionRow = LayoutElementBuilders.Row.Builder()
-            .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
-            .addContent(
-                iconButton(
-                    clickId = "stay_awake",
-                    iconId = RES_ID_AWAKE,
-                    contentDesc = getString(R.string.btn_stay_awake),
-                    settingsAction = LaunchDevOptionsActivity.ACTION_TOGGLE_STAY_AWAKE,
-                    bgColor = if (isStayAwakeOn) AWAKE_ON_BG else SURFACE_DARK,
-                    fgColor = if (isStayAwakeOn) AWAKE_ON_FG else TEXT_ON_SURFACE,
-                )
-            )
-            .addContent(horizontalSpacer(6))
-            .addContent(
-                iconButton(
-                    clickId = "wifi",
-                    iconId = RES_ID_WIFI,
-                    contentDesc = getString(R.string.btn_wifi),
-                    settingsAction = Settings.ACTION_WIFI_SETTINGS,
-                    bgColor = if (isWifiOn) RADIO_ON_BG else SURFACE_DARK,
-                    fgColor = if (isWifiOn) RADIO_ON_FG else TEXT_ON_SURFACE,
-                )
-            )
-            .addContent(horizontalSpacer(6))
-            .addContent(
-                iconButton(
-                    clickId = "bt",
-                    iconId = RES_ID_BLUETOOTH,
-                    contentDesc = getString(R.string.btn_bluetooth),
-                    settingsAction = Settings.ACTION_BLUETOOTH_SETTINGS,
-                    bgColor = if (isBluetoothOn) RADIO_ON_BG else SURFACE_DARK,
-                    fgColor = if (isBluetoothOn) RADIO_ON_FG else TEXT_ON_SURFACE,
-                )
-            )
-            .addContent(horizontalSpacer(6))
-            .addContent(
-                iconButton(
-                    clickId = "dev",
-                    iconId = RES_ID_SETTINGS,
-                    contentDesc = getString(R.string.btn_dev_options),
-                    settingsAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
-                    bgColor = SURFACE_DARK,
-                    fgColor = TEXT_ON_SURFACE,
-                )
-            )
-            .build()
-
-        val mainContent = LayoutElementBuilders.Column.Builder()
-            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .setWidth(expand())
-            .addContent(adbChip)
-            .addContent(verticalSpacer(8))
-            .addContent(actionRow)
-            .build()
-
-        val infoChip = CompactChip.Builder(
-            this,
-            getString(R.string.btn_info),
-            activityClickable(
-                clickId = "info",
-                targetClassName = "com.fredapp.watchdevtools.DeviceInfoActivity",
-                settingsAction = null,
-            ),
-            deviceConfig,
+        val awakeActiveColors = ButtonColors(
+            containerColor = AWAKE_ON_BG.argb,
+            iconColor = AWAKE_ON_FG.argb,
+            labelColor = AWAKE_ON_FG.argb,
+            secondaryLabelColor = AWAKE_ON_FG.argb,
         )
-            .setChipColors(ChipColors(argb(SURFACE_TONAL), argb(TEXT_ON_SURFACE)))
-            .build()
 
-        val layoutRoot = PrimaryLayout.Builder(deviceConfig)
-            .setPrimaryLabelTextContent(primaryLabel)
-            .setContent(mainContent)
-            .setPrimaryChipContent(infoChip)
-            .build()
-
-        val tile = Tile.Builder()
-            .setResourcesVersion(RESOURCES_VERSION)
-            .setTileTimeline(
-                TimelineBuilders.Timeline.Builder()
-                    .addTimelineEntry(
-                        TimelineBuilders.TimelineEntry.Builder()
-                            .setLayout(
-                                LayoutElementBuilders.Layout.Builder()
-                                    .setRoot(layoutRoot)
-                                    .build()
-                            )
-                            .build()
+        val layout = primaryLayout(
+            titleSlot = {
+                text(
+                    text = headerText.layoutString,
+                    typography = Typography.TITLE_SMALL,
+                    color = if (isAdbWifiOn) colorScheme.primary else colorScheme.onSurfaceVariant,
+                )
+            },
+            mainSlot = {
+                LayoutElementBuilders.Column.Builder()
+                    .setWidth(expand())
+                    .setHeight(expand())
+                    .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
+                    .addContent(
+                        button(
+                            onClick = toggleOrDevOptionsClickable(CLICK_ADB_WIFI, hasSecurePerm),
+                            labelContent = {
+                                text(getString(R.string.chip_adb_wifi_title).layoutString)
+                            },
+                            secondaryLabelContent = {
+                                text(
+                                    getString(
+                                        if (isAdbWifiOn) R.string.status_on else R.string.status_off
+                                    ).layoutString
+                                )
+                            },
+                            iconContent = {
+                                icon(imageResource(androidImageResource(R.drawable.ic_adb)))
+                            },
+                            width = expand(),
+                            height = weight(1f),
+                            colors = if (isAdbWifiOn) adbActiveColors else inactiveColors,
+                        )
+                    )
+                    .addContent(DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS)
+                    .addContent(
+                        buttonGroup(width = expand(), height = weight(1f)) {
+                            buttonGroupItem {
+                                actionIconButton(
+                                    onClick = toggleOrDevOptionsClickable(
+                                        CLICK_STAY_AWAKE,
+                                        hasSecurePerm,
+                                    ),
+                                    iconRes = R.drawable.ic_awake,
+                                    contentDesc = getString(R.string.btn_stay_awake),
+                                    colors = if (isStayAwakeOn) awakeActiveColors else inactiveColors,
+                                )
+                            }
+                            buttonGroupItem {
+                                actionIconButton(
+                                    onClick = settingsClickable(
+                                        CLICK_WIFI,
+                                        Settings.ACTION_WIFI_SETTINGS,
+                                    ),
+                                    iconRes = R.drawable.ic_wifi,
+                                    contentDesc = getString(R.string.btn_wifi),
+                                    colors = if (isWifiOn) filledButtonColors() else inactiveColors,
+                                )
+                            }
+                            buttonGroupItem {
+                                actionIconButton(
+                                    onClick = settingsClickable(
+                                        CLICK_BLUETOOTH,
+                                        Settings.ACTION_BLUETOOTH_SETTINGS,
+                                    ),
+                                    iconRes = R.drawable.ic_bluetooth,
+                                    contentDesc = getString(R.string.btn_bluetooth),
+                                    colors = if (isBluetoothOn) {
+                                        filledButtonColors()
+                                    } else {
+                                        inactiveColors
+                                    },
+                                )
+                            }
+                            buttonGroupItem {
+                                actionIconButton(
+                                    onClick = settingsClickable(
+                                        CLICK_DEV_OPTIONS,
+                                        Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                                    ),
+                                    iconRes = R.drawable.ic_settings,
+                                    contentDesc = getString(R.string.btn_dev_options),
+                                    colors = inactiveColors,
+                                )
+                            }
+                        }
                     )
                     .build()
-            )
-            .build()
-
-        return CallbackToFutureAdapter.getFuture { completer ->
-            completer.set(tile)
-            "DevOptionsTileService#onTileRequest"
-        }
-    }
-
-    private fun iconButton(
-        clickId: String,
-        iconId: String,
-        contentDesc: String,
-        settingsAction: String,
-        bgColor: Int,
-        fgColor: Int,
-    ): Button =
-        Button.Builder(
-            this,
-            activityClickable(clickId = clickId, settingsAction = settingsAction),
+            },
+            bottomSlot = {
+                textEdgeButton(
+                    onClick = clickable(
+                        id = CLICK_INFO,
+                        action = launchAction(
+                            ComponentName(packageName, DeviceInfoActivity::class.java.name),
+                            mapOf(
+                                DeviceInfoActivity.EXTRA_SCROLL_TO_INFO to
+                                    ActionBuilders.AndroidBooleanExtra.Builder()
+                                        .setValue(true)
+                                        .build(),
+                            ),
+                        ),
+                    ),
+                    colors = filledTonalButtonColors(),
+                ) {
+                    text(getString(R.string.btn_info).layoutString)
+                }
+            },
+            onClick = clickable(id = CLICK_REFRESH, action = loadAction()),
         )
-            .setSize(dp(40f))
-            .setIconContent(iconId)
-            .setContentDescription(contentDesc)
-            .setButtonColors(ButtonColors(argb(bgColor), argb(fgColor)))
-            .build()
 
-    private fun activityClickable(
+        return tile(
+            timeline = Timeline.fromLayoutElement(layout),
+            freshness = 1.minutes,
+        )
+    }
+
+    private fun MaterialScope.actionIconButton(
+        onClick: ModifiersBuilders.Clickable,
+        @DrawableRes iconRes: Int,
+        contentDesc: String,
+        colors: ButtonColors,
+    ) = iconButton(
+        onClick = onClick,
+        iconContent = { icon(imageResource(androidImageResource(iconRes))) },
+        modifier = LayoutModifier.contentDescription(contentDesc),
+        width = expand(),
+        height = expand(),
+        colors = colors,
+    )
+
+    private fun toggleOrDevOptionsClickable(
         clickId: String,
-        settingsAction: String?,
-        targetClassName: String = "com.fredapp.watchdevtools.LaunchDevOptionsActivity",
-    ): ModifiersBuilders.Clickable {
-        val activityBuilder = ActionBuilders.AndroidActivity.Builder()
-            .setPackageName(packageName)
-            .setClassName(targetClassName)
-
-        if (settingsAction != null) {
-            activityBuilder.addKeyToExtraMapping(
-                LaunchDevOptionsActivity.EXTRA_SETTINGS_ACTION,
-                ActionBuilders.AndroidStringExtra.Builder()
-                    .setValue(settingsAction)
-                    .build()
+        hasSecurePerm: Boolean,
+    ): ModifiersBuilders.Clickable =
+        if (hasSecurePerm) {
+            clickable(id = clickId, action = loadAction())
+        } else {
+            settingsClickable(
+                clickId = clickId,
+                settingsAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                showNoPermToast = true,
             )
         }
 
-        return ModifiersBuilders.Clickable.Builder()
-            .setId(clickId)
-            .setOnClick(
-                ActionBuilders.LaunchAction.Builder()
-                    .setAndroidActivity(activityBuilder.build())
-                    .build()
+    private fun settingsClickable(
+        clickId: String,
+        settingsAction: String,
+        showNoPermToast: Boolean = false,
+    ): ModifiersBuilders.Clickable {
+        val extras = buildMap<String, ActionBuilders.AndroidExtra> {
+            put(
+                LaunchDevOptionsActivity.EXTRA_SETTINGS_ACTION,
+                ActionBuilders.AndroidStringExtra.Builder().setValue(settingsAction).build(),
             )
-            .build()
+            if (showNoPermToast) {
+                put(
+                    LaunchDevOptionsActivity.EXTRA_SHOW_NO_PERM_TOAST,
+                    ActionBuilders.AndroidBooleanExtra.Builder().setValue(true).build(),
+                )
+            }
+        }
+        return clickable(
+            id = clickId,
+            action = launchAction(
+                ComponentName(packageName, LaunchDevOptionsActivity::class.java.name),
+                extras,
+            ),
+        )
     }
-
-    private fun verticalSpacer(heightDp: Int): LayoutElementBuilders.LayoutElement =
-        LayoutElementBuilders.Spacer.Builder()
-            .setHeight(dp(heightDp.toFloat()))
-            .build()
-
-    private fun horizontalSpacer(widthDp: Int): LayoutElementBuilders.LayoutElement =
-        LayoutElementBuilders.Spacer.Builder()
-            .setWidth(dp(widthDp.toFloat()))
-            .build()
 
     private fun localWifiIpv4(): String? {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val activeIpv4 = cm?.getLinkProperties(cm.activeNetwork)
+            ?.linkAddresses
+            ?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+            ?.hostAddress
+        if (activeIpv4 != null) return activeIpv4
+
         return try {
             var fallbackSiteLocal: String? = null
             val interfaces = NetworkInterface.getNetworkInterfaces()
@@ -303,14 +326,26 @@ class DevOptionsTileService : TileService() {
             null
         }
     }
+}
 
-    companion object {
-        private val ICON_RESOURCES = mapOf(
-            RES_ID_ADB to R.drawable.ic_adb,
-            RES_ID_AWAKE to R.drawable.ic_awake,
-            RES_ID_WIFI to R.drawable.ic_wifi,
-            RES_ID_BLUETOOTH to R.drawable.ic_bluetooth,
-            RES_ID_SETTINGS to R.drawable.ic_settings,
-        )
+internal fun Context.toggleSecureGlobalSetting(
+    key: String,
+    onValue: Int,
+    toastOnRes: Int,
+    toastOffRes: Int,
+): Boolean {
+    val current = Settings.Global.getInt(contentResolver, key, 0)
+    val next = if (current != 0) 0 else onValue
+    return try {
+        Settings.Global.putInt(contentResolver, key, next)
+        Toast.makeText(
+            this,
+            if (next != 0) toastOnRes else toastOffRes,
+            Toast.LENGTH_SHORT,
+        ).show()
+        true
+    } catch (_: SecurityException) {
+        Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+        false
     }
 }
