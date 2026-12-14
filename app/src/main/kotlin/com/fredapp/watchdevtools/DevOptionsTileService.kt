@@ -9,7 +9,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.DrawableRes
@@ -47,9 +50,12 @@ import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.tile
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.minutes
 
 internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
         BatteryManager.BATTERY_PLUGGED_USB or
@@ -79,12 +85,7 @@ class DevOptionsTileService : Material3TileService() {
         requestParams: RequestBuilders.TileRequest
     ): Tile {
         when (requestParams.currentState.lastClickableId) {
-            CLICK_ADB_WIFI -> toggleSecureGlobalSetting(
-                key = SETTING_ADB_WIFI_ENABLED,
-                onValue = 1,
-                toastOnRes = R.string.toast_adb_wifi_on,
-                toastOffRes = R.string.toast_adb_wifi_off,
-            )
+            CLICK_ADB_WIFI -> toggleAdbWifi()
             CLICK_STAY_AWAKE -> toggleSecureGlobalSetting(
                 key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
                 onValue = STAY_AWAKE_PLUGGED_ALL,
@@ -268,6 +269,39 @@ class DevOptionsTileService : Material3TileService() {
             )
         }
 
+    private suspend fun toggleAdbWifi() {
+        val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
+        val next = if (current != 0) 0 else 1
+        if (next == 1 && Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) == 0) {
+            Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
+            if (next == 1) {
+                // AdbDebuggingManager validates Wi-Fi / trusted AP asynchronously and resets
+                // adb_wifi_enabled back to 0 if rejected; wait briefly before rendering the tile.
+                suspendCoroutine { cont ->
+                    Handler(Looper.getMainLooper()).postDelayed(
+                        { cont.resume(Unit) },
+                        ADB_WIFI_VERIFY_DELAY_MS,
+                    )
+                }
+                val stayedOn =
+                    Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+                Toast.makeText(
+                    this,
+                    if (stayedOn) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_needs_wifi,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Toast.makeText(this, R.string.toast_adb_wifi_off, Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun settingsClickable(
         clickId: String,
         settingsAction: String,
@@ -296,12 +330,15 @@ class DevOptionsTileService : Material3TileService() {
 
     private fun localWifiIpv4(): String? {
         val cm = getSystemService(ConnectivityManager::class.java)
-        val activeIpv4 = cm?.getLinkProperties(cm.activeNetwork)
-            ?.linkAddresses
-            ?.map { it.address }
-            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-            ?.hostAddress
-        if (activeIpv4 != null) return activeIpv4
+        val activeNetwork = cm?.activeNetwork
+        if (cm?.getNetworkCapabilities(activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            val activeIpv4 = cm.getLinkProperties(activeNetwork)
+                ?.linkAddresses
+                ?.map { it.address }
+                ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+                ?.hostAddress
+            if (activeIpv4 != null) return activeIpv4
+        }
 
         return try {
             var fallbackSiteLocal: String? = null

@@ -7,6 +7,7 @@
     <string name="btn_wifi">Wi-Fi</string>
     <string name="toast_adb_wifi_on">Débogage sans fil activé</string>
     <string name="toast_adb_wifi_off">Débogage sans fil désactivé</string>
+    <string name="toast_adb_wifi_needs_wifi">Connectez un Wi-Fi approuvé d\'abord</string>
     <string name="toast_adb_wifi_no_perm">Accordez WRITE_SECURE_SETTINGS via ADB pour le 1-clic</string>
     <string name="btn_info">Infos</string>
     <string name="info_section_network">Réseau</string>
@@ -38,6 +39,9 @@
     <string name="info_label_model">Modèle</string>
     <string name="info_label_patch">Correctif</string>
     <string name="info_label_build">Build</string>
+    <string name="info_label_display">Écran</string>
+    <string name="info_screen_round">rond</string>
+    <string name="info_screen_rect">rect.</string>
     <string name="info_label_uptime">Activité</string>
     <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
     <string name="status_on">Actif</string>

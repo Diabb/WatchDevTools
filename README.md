@@ -12,7 +12,7 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
   - **ADB**: `ADB Wi-Fi`, `ADB`, `Stay awake`, `Animations`, and `WRITE_SECURE_SETTINGS` grant status
   - **Battery**: level, charging status, temperature, and voltage
   - **Memory**: available/total RAM and internal storage
-  - **System**: model, Android/API version, security patch, build, and uptime
+  - **System**: model, Android/API version, security patch, build, display (resolution/DPI/shape), and uptime
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
 
