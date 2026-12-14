@@ -8,8 +8,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -104,19 +104,20 @@ class DeviceInfoActivity : Activity() {
     private var isResumed = false
     private var pendingAdbWifiEnable = false
     private var settingsObserverRegistered = false
+    private var batteryReceiverRegistered = false
+    private var displayedBattery: BatterySnapshot? = null
 
     private val refreshRunnable = Runnable {
         if (!isResumed) return@Runnable
         refresh()
     }
 
-    // Battery level/temperature only change over time (no Settings.Global event),
-    // so re-render every 30 s while the screen is in the foreground.
-    private val batteryTickRunnable = object : Runnable {
-        override fun run() {
-            if (!isResumed) return
-            refresh()
-            mainHandler.postDelayed(this, BATTERY_TICK_INTERVAL_MS)
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val next = extractBatterySnapshot(intent)
+            if (next != displayedBattery) {
+                scheduleRefresh()
+            }
         }
     }
 
@@ -274,7 +275,7 @@ class DeviceInfoActivity : Activity() {
         refresh()
         registerSettingsObserver()
         registerWifiCallback()
-        mainHandler.postDelayed(batteryTickRunnable, BATTERY_TICK_INTERVAL_MS)
+        registerBatteryReceiver()
         if (scrollToInfoPending) {
             scrollToInfoPending = false
             scrollView.post { scrollView.scrollTo(0, contentContainer.top) }
@@ -287,7 +288,7 @@ class DeviceInfoActivity : Activity() {
         pendingAdbWifiEnable = false
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
-        mainHandler.removeCallbacks(batteryTickRunnable)
+        unregisterBatteryReceiver()
         unregisterSettingsObserver()
         unregisterWifiCallback()
     }
@@ -383,20 +384,6 @@ class DeviceInfoActivity : Activity() {
                 fgColor = if (animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
             ) {
                 cycleAnimations(animScale)
-            }
-        )
-        controlsContainer.addView(
-            toggleChip(
-                iconRes = R.drawable.ic_wifi,
-                title = getString(R.string.chip_show_ipv4),
-                status = if (showIpv4) onText else offText,
-                bgColor = if (showIpv4) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (showIpv4) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
-            ) {
-                val now = !prefs().getBoolean(PREF_SHOW_IPV4, true)
-                prefs().edit().putBoolean(PREF_SHOW_IPV4, now).apply()
-                TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
-                refresh()
             }
         )
 
@@ -513,15 +500,15 @@ class DeviceInfoActivity : Activity() {
             if (adbWifi) onText else offText,
             valueColor = if (adbWifi) STATUS_WARNING else STATUS_INACTIVE,
         )
-        if (adbWifi && netAddrs.ipv4 != null) {
-            val port = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_PORT, DEFAULT_ADB_WIFI_PORT)
-            addRow("adb connect", "${netAddrs.ipv4}:$port", monospace = true) {
-                val clip = getSystemService(ClipboardManager::class.java)
-                clip?.setPrimaryClip(
-                    ClipData.newPlainText("adb_connect", "adb connect ${netAddrs.ipv4}:$port")
-                )
-                Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
-            }
+        addRow(
+            getString(R.string.info_label_header_ip),
+            if (showIpv4) onText else offText,
+            valueColor = if (showIpv4) SECTION_ACCENT else STATUS_INACTIVE,
+        ) {
+            val now = !prefs().getBoolean(PREF_SHOW_IPV4, true)
+            prefs().edit().putBoolean(PREF_SHOW_IPV4, now).apply()
+            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            refresh()
         }
         addRow(
             getString(R.string.info_section_adb),
@@ -547,30 +534,30 @@ class DeviceInfoActivity : Activity() {
         // Battery card
         startCard(getString(R.string.info_section_battery))
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (batIntent != null) {
-            val level = batIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = batIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-            val pct = if (level >= 0) (level * 100) / scale else -1
-            val tempC = batIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
-            val voltageMv = batIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
-            val status = batIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-
+        val battery = batIntent?.let { extractBatterySnapshot(it) }
+        displayedBattery = battery
+        if (battery != null) {
             val levelColor = when {
-                pct in 0..20 -> STATUS_WARNING
-                isCharging -> STATUS_POSITIVE
+                battery.pct in 0..20 -> STATUS_WARNING
+                battery.isCharging -> STATUS_POSITIVE
                 else -> VALUE_PRIMARY
             }
-            addRow(getString(R.string.info_label_level), if (pct >= 0) "$pct%" else none, valueColor = levelColor)
+            addRow(
+                getString(R.string.info_label_level),
+                if (battery.pct >= 0) "${battery.pct}%" else none,
+                valueColor = levelColor,
+            )
             addRow(
                 getString(R.string.info_label_status),
-                getString(if (isCharging) R.string.info_charging else R.string.info_discharging),
-                valueColor = if (isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
+                getString(if (battery.isCharging) R.string.info_charging else R.string.info_discharging),
+                valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
             )
-            addRow(getString(R.string.info_label_temp), String.format(Locale.US, "%.1f °C", tempC))
-            if (voltageMv > 0) {
-                addRow(getString(R.string.info_label_voltage), "$voltageMv mV")
+            addRow(
+                getString(R.string.info_label_temp),
+                String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
+            )
+            if (battery.voltageMv > 0) {
+                addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
             }
         }
 
@@ -705,6 +692,45 @@ class DeviceInfoActivity : Activity() {
         val callback = wifiCallback ?: return
         wifiCallback = null
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
+    }
+
+    private fun registerBatteryReceiver() {
+        if (batteryReceiverRegistered) return
+        batteryReceiverRegistered = true
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(batteryReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(batteryReceiver, filter)
+        }
+    }
+
+    private fun unregisterBatteryReceiver() {
+        if (!batteryReceiverRegistered) return
+        batteryReceiverRegistered = false
+        unregisterReceiver(batteryReceiver)
+    }
+
+    private data class BatterySnapshot(
+        val pct: Int,
+        val isCharging: Boolean,
+        val tempTenths: Int,
+        val voltageMv: Int,
+    )
+
+    private fun extractBatterySnapshot(intent: Intent): BatterySnapshot {
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val pct = if (level >= 0) (level * 100) / scale else -1
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        return BatterySnapshot(
+            pct = pct,
+            isCharging = isCharging,
+            tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
+            voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
+        )
     }
 
     private data class NetworkAddresses(
@@ -1096,7 +1122,6 @@ class DeviceInfoActivity : Activity() {
         /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
-        private const val BATTERY_TICK_INTERVAL_MS = 30_000L
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
         private val ANIMATION_SCALE_KEYS = listOf(
             Settings.Global.WINDOW_ANIMATION_SCALE,
