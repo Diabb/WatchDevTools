@@ -17,7 +17,14 @@ internal data class BatterySnapshot(
     val health: Int,
     val tempTenths: Int,
     val voltageMv: Int,
-)
+) {
+    fun hasMajorChangeFrom(other: BatterySnapshot?): Boolean =
+        other == null ||
+            pct != other.pct ||
+            isCharging != other.isCharging ||
+            plugged != other.plugged ||
+            health != other.health
+}
 
 internal fun parseBatterySnapshot(
     level: Int,

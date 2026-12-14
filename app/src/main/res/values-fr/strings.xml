@@ -17,7 +17,6 @@
     <string name="info_section_memory">Mémoire</string>
     <string name="info_btn_refresh">Actualiser</string>
     <string name="info_btn_about">À propos (MAC)</string>
-    <string name="info_mac_hidden">Masquée (Android 11+)</string>
     <string name="info_ssid_grant_location">Toucher (localisation requise)</string>
     <string name="info_ssid_location_off">Localisation désactivée</string>
     <string name="info_none">Aucun</string>
