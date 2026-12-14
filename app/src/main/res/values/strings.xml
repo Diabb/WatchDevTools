@@ -7,6 +7,7 @@
     <string name="btn_wifi">Wi-Fi</string>
     <string name="toast_adb_wifi_on">Wireless debugging ON</string>
     <string name="toast_adb_wifi_off">Wireless debugging OFF</string>
+    <string name="toast_adb_wifi_needs_wifi">Connect to a trusted Wi-Fi network first</string>
     <string name="toast_adb_wifi_no_perm">Run pm grant WRITE_SECURE_SETTINGS for 1-tap toggle</string>
     <string name="btn_info">Info</string>
     <string name="info_section_network">Network</string>
@@ -38,6 +39,9 @@
     <string name="info_label_model">Model</string>
     <string name="info_label_patch">Patch</string>
     <string name="info_label_build">Build</string>
+    <string name="info_label_display">Display</string>
+    <string name="info_screen_round">round</string>
+    <string name="info_screen_rect">rect</string>
     <string name="info_label_uptime">Uptime</string>
     <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
     <string name="status_on">ON</string>

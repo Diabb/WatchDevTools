@@ -12,6 +12,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -20,12 +21,15 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
@@ -75,8 +79,56 @@ class DeviceInfoActivity : Activity() {
     private var currentCard: LinearLayout? = null
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
     private var liveWifiInfo: WifiInfo? = null
+    @Volatile
     private var displayedSsid: String? = null
+    @Volatile
+    private var displayedWifiConnected = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var isResumed = false
+    private var pendingAdbWifiEnable = false
+    private var settingsObserverRegistered = false
+
+    private val refreshRunnable = Runnable {
+        if (!isResumed) return@Runnable
+        refresh()
+    }
+
+    private val verifyAdbWifiRunnable = Runnable {
+        if (!pendingAdbWifiEnable) return@Runnable
+        pendingAdbWifiEnable = false
+        val stayedOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+        Toast.makeText(
+            this,
+            if (stayedOn) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_needs_wifi,
+            Toast.LENGTH_SHORT,
+        ).show()
+        if (isResumed) {
+            refresh()
+        }
+        TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+    }
+
+    // AdbDebuggingManager updates adb_wifi_enabled asynchronously (e.g. resetting it to 0
+    // when Wi-Fi disconnects or rejects an untrusted network), so observe Settings.Global live.
+    private val settingsObserver = object : ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            if (pendingAdbWifiEnable &&
+                Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 0
+            ) {
+                pendingAdbWifiEnable = false
+                mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+                Toast.makeText(
+                    this@DeviceInfoActivity,
+                    R.string.toast_adb_wifi_needs_wifi,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            scheduleRefresh()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -152,8 +204,10 @@ class DeviceInfoActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        registerWifiCallback()
+        isResumed = true
         refresh()
+        registerSettingsObserver()
+        registerWifiCallback()
         if (scrollToInfoPending) {
             scrollToInfoPending = false
             scrollView.post { scrollView.scrollTo(0, contentContainer.top) }
@@ -162,6 +216,11 @@ class DeviceInfoActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        isResumed = false
+        pendingAdbWifiEnable = false
+        mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+        mainHandler.removeCallbacks(refreshRunnable)
+        unregisterSettingsObserver()
         unregisterWifiCallback()
     }
 
@@ -230,12 +289,7 @@ class DeviceInfoActivity : Activity() {
                 bgColor = if (adbWifi) BTN_ADB_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (adbWifi) Color.WHITE else BTN_SECONDARY_FG,
             ) {
-                toggleAndRefresh(
-                    key = SETTING_ADB_WIFI_ENABLED,
-                    onValue = 1,
-                    toastOnRes = R.string.toast_adb_wifi_on,
-                    toastOffRes = R.string.toast_adb_wifi_off,
-                )
+                toggleAdbWifi()
             }
         )
         controlsContainer.addView(
@@ -244,12 +298,7 @@ class DeviceInfoActivity : Activity() {
                 bgColor = if (stayAwake) BTN_AWAKE_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (stayAwake) BTN_AWAKE_ON_FG else BTN_SECONDARY_FG,
             ) {
-                toggleAndRefresh(
-                    key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
-                    onValue = STAY_AWAKE_PLUGGED_ALL,
-                    toastOnRes = R.string.toast_stay_awake_on,
-                    toastOffRes = R.string.toast_stay_awake_off,
-                )
+                toggleStayAwake()
             }
         )
         controlsContainer.addView(
@@ -316,6 +365,7 @@ class DeviceInfoActivity : Activity() {
         displayedSsid = ssid
         val isWifiConnected =
             caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true || hasWifiMetrics || ssid != null
+        displayedWifiConnected = isWifiConnected
 
         addRow(getString(R.string.info_label_transport), transport)
         if (isWifiConnected) {
@@ -326,13 +376,7 @@ class DeviceInfoActivity : Activity() {
             when {
                 ssid != null -> addRow("SSID", ssid)
                 !hasFineLocation -> addRow("SSID", getString(R.string.info_ssid_grant_location), SECTION_ACCENT) {
-                    requestPermissions(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                        ),
-                        REQ_LOCATION_PERMISSION,
-                    )
+                    requestLocationPermissionOrOpenAppSettings()
                 }
                 !locationEnabled -> addRow("SSID", getString(R.string.info_ssid_location_off), SECTION_ACCENT) {
                     openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
@@ -427,10 +471,18 @@ class DeviceInfoActivity : Activity() {
 
         // System card
         startCard(getString(R.string.info_section_system))
+        val dm = resources.displayMetrics
+        val shape = getString(
+            if (resources.configuration.isScreenRound) R.string.info_screen_round else R.string.info_screen_rect
+        )
         addRow(getString(R.string.info_label_model), "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH)
         addRow(getString(R.string.info_label_build), Build.DISPLAY)
+        addRow(
+            getString(R.string.info_label_display),
+            "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
+        )
         addRow(getString(R.string.info_label_uptime), formatUptime(SystemClock.elapsedRealtime()))
     }
 
@@ -461,24 +513,53 @@ class DeviceInfoActivity : Activity() {
         return raw.removeSurrounding("\"").takeIf { it.isNotEmpty() }
     }
 
+    private fun registerSettingsObserver() {
+        if (settingsObserverRegistered) return
+        settingsObserverRegistered = true
+        for (key in OBSERVED_GLOBAL_SETTINGS) {
+            contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(key),
+                false,
+                settingsObserver,
+            )
+        }
+    }
+
+    private fun unregisterSettingsObserver() {
+        if (!settingsObserverRegistered) return
+        settingsObserverRegistered = false
+        contentResolver.unregisterContentObserver(settingsObserver)
+    }
+
+    private fun scheduleRefresh() {
+        mainHandler.removeCallbacks(refreshRunnable)
+        mainHandler.post(refreshRunnable)
+    }
+
     private fun registerWifiCallback() {
         // Android 12+ redacts SSID from getNetworkCapabilities(); FLAG_INCLUDE_LOCATION_INFO
         // on a NetworkCallback is required to receive the unredacted WifiInfo.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || wifiCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
         val callback = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
+            override fun onAvailable(network: Network) {
+                if (!displayedWifiConnected) {
+                    scheduleRefresh()
+                }
+            }
+
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
                 val info = networkCapabilities.transportInfo as? WifiInfo ?: return
                 liveWifiInfo = info
-                if (extractSsid(info) != displayedSsid) {
-                    runOnUiThread { if (wifiCallback != null) refresh() }
+                if (!displayedWifiConnected || extractSsid(info) != displayedSsid) {
+                    scheduleRefresh()
                 }
             }
 
             override fun onLost(network: Network) {
                 liveWifiInfo = null
-                if (displayedSsid != null) {
-                    runOnUiThread { if (wifiCallback != null) refresh() }
+                if (displayedWifiConnected) {
+                    scheduleRefresh()
                 }
             }
         }
@@ -566,13 +647,41 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
-    private fun toggleAndRefresh(
-        key: String,
-        onValue: Int,
-        toastOnRes: Int,
-        toastOffRes: Int,
-    ) {
-        val toggled = toggleSecureGlobalSetting(key, onValue, toastOnRes, toastOffRes)
+    private fun toggleAdbWifi() {
+        mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+        pendingAdbWifiEnable = false
+
+        val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
+        val next = if (current != 0) 0 else 1
+        if (next == 1 && Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) == 0) {
+            Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
+            openSettings(Settings.ACTION_WIFI_SETTINGS)
+            return
+        }
+        try {
+            Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
+            if (next == 1) {
+                pendingAdbWifiEnable = true
+                refresh()
+                mainHandler.postDelayed(verifyAdbWifiRunnable, ADB_WIFI_VERIFY_DELAY_MS)
+            } else {
+                Toast.makeText(this, R.string.toast_adb_wifi_off, Toast.LENGTH_SHORT).show()
+                TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+                refresh()
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun toggleStayAwake() {
+        val toggled = toggleSecureGlobalSetting(
+            key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            onValue = STAY_AWAKE_PLUGGED_ALL,
+            toastOnRes = R.string.toast_stay_awake_on,
+            toastOffRes = R.string.toast_stay_awake_off,
+        )
         if (toggled) {
             TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
             refresh()
@@ -605,6 +714,32 @@ class DeviceInfoActivity : Activity() {
         } else {
             String.format(Locale.US, "%.1fx", scale)
         }
+
+    private fun requestLocationPermissionOrOpenAppSettings() {
+        val prefs = getPreferences(MODE_PRIVATE)
+        val alreadyRequested = prefs.getBoolean(PREF_LOCATION_REQUESTED, false)
+        if (alreadyRequested && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null),
+                    )
+                )
+            } catch (_: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+            return
+        }
+        prefs.edit().putBoolean(PREF_LOCATION_REQUESTED, true).apply()
+        requestPermissions(
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+            REQ_LOCATION_PERMISSION,
+        )
+    }
 
     private fun openSettings(action: String) {
         try {
@@ -740,9 +875,18 @@ class DeviceInfoActivity : Activity() {
         /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
+        private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
         private val ANIMATION_SCALE_KEYS = listOf(
             Settings.Global.WINDOW_ANIMATION_SCALE,
             Settings.Global.TRANSITION_ANIMATION_SCALE,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+        )
+        private val OBSERVED_GLOBAL_SETTINGS = listOf(
+            SETTING_ADB_WIFI_ENABLED,
+            Settings.Global.ADB_ENABLED,
+            Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            Settings.Global.WIFI_ON,
+            Settings.Global.BLUETOOTH_ON,
             Settings.Global.ANIMATOR_DURATION_SCALE,
         )
     }
