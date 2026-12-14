@@ -98,4 +98,12 @@ class FormatUtilsTest {
         assertEquals("DevTools · 19%", formatTileHeader("DevTools", "192.168.1.42", false, true, 19))
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 20))
     }
+
+    @Test
+    fun nextAnimationScale_cycles1x_05x_0x() {
+        assertEquals(0.5f, nextAnimationScale(1f), 0f)
+        assertEquals(0f, nextAnimationScale(0.5f), 0f)
+        assertEquals(1f, nextAnimationScale(0f), 0f)
+        assertEquals(0.5f, nextAnimationScale(2f), 0f)
+    }
 }
