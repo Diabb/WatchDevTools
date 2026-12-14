@@ -28,7 +28,8 @@ class LaunchDevOptionsActivity : Activity() {
 
         val action = supportedSettingsAction(intent.getStringExtra(EXTRA_SETTINGS_ACTION))
         openSettingsScreen(action)
-        TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+        // Use applicationContext: finish() destroys this Activity before SysUiTileUpdateRequester unbinds.
+        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
         finish()
     }
 

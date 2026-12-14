@@ -19,6 +19,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -42,6 +43,7 @@ import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -118,7 +120,7 @@ class DeviceInfoActivity : Activity() {
         if (isResumed) {
             refresh()
         }
-        TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
     }
 
     // AdbDebuggingManager updates adb_wifi_enabled asynchronously (e.g. resetting it to 0
@@ -146,6 +148,7 @@ class DeviceInfoActivity : Activity() {
 
         scrollView = ScrollView(this).apply {
             setBackgroundColor(Color.BLACK)
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             isFocusable = true
             isFocusableInTouchMode = true
             isVerticalScrollBarEnabled = true
@@ -277,7 +280,7 @@ class DeviceInfoActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
     }
 
     override fun onRequestPermissionsResult(
@@ -324,7 +327,7 @@ class DeviceInfoActivity : Activity() {
         val activeNetwork = cm?.activeNetwork
         val caps = cm?.getNetworkCapabilities(activeNetwork)
         val linkProps = cm?.getLinkProperties(activeNetwork)
-        val netAddrs = collectNetworkAddresses()
+        val netAddrs = collectNetworkAddresses(linkProps)
 
         if (adbWifi && netAddrs.ipv4 != null) {
             subtitleView.text = netAddrs.ipv4
@@ -660,7 +663,29 @@ class DeviceInfoActivity : Activity() {
         val mac: String?,
     )
 
-    private fun collectNetworkAddresses(): NetworkAddresses {
+    private fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddresses {
+        var linkIpv4: String? = null
+        var linkGlobalIpv6: String? = null
+        var linkLocalIpv6: String? = null
+        // Android 11+ restricts NetworkInterface without INTERNET; LinkProperties
+        // exposes the active interface addresses under ACCESS_NETWORK_STATE.
+        linkProps?.linkAddresses?.forEach { linkAddr ->
+            val addr = linkAddr.address
+            if (addr.isLoopbackAddress) return@forEach
+            val raw = addr.hostAddress ?: return@forEach
+            when (addr) {
+                is Inet4Address -> if (linkIpv4 == null) linkIpv4 = raw
+                is Inet6Address -> {
+                    val clean = raw.substringBefore('%')
+                    if (!addr.isLinkLocalAddress) {
+                        if (linkGlobalIpv6 == null) linkGlobalIpv6 = clean
+                    } else if (linkLocalIpv6 == null) {
+                        linkLocalIpv6 = clean
+                    }
+                }
+            }
+        }
+
         var wlanIpv4: String? = null
         var fallbackIpv4: String? = null
         var wlanIpv6: String? = null
@@ -702,8 +727,8 @@ class DeviceInfoActivity : Activity() {
         }
 
         return NetworkAddresses(
-            ipv4 = wlanIpv4 ?: fallbackIpv4,
-            ipv6 = wlanIpv6 ?: fallbackIpv6,
+            ipv4 = linkIpv4 ?: wlanIpv4 ?: fallbackIpv4,
+            ipv6 = linkGlobalIpv6 ?: linkLocalIpv6 ?: wlanIpv6 ?: fallbackIpv6,
             mac = mac,
         )
     }
@@ -744,7 +769,7 @@ class DeviceInfoActivity : Activity() {
                 mainHandler.postDelayed(verifyAdbWifiRunnable, ADB_WIFI_VERIFY_DELAY_MS)
             } else {
                 Toast.makeText(this, R.string.toast_adb_wifi_off, Toast.LENGTH_SHORT).show()
-                TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+                TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
                 refresh()
             }
         } catch (_: SecurityException) {
@@ -761,7 +786,7 @@ class DeviceInfoActivity : Activity() {
             toastOffRes = R.string.toast_stay_awake_off,
         )
         if (toggled) {
-            TileService.getUpdater(this).requestUpdate(DevOptionsTileService::class.java)
+            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
             refresh()
         } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -894,7 +919,7 @@ class DeviceInfoActivity : Activity() {
             setLineSpacing(dp(1).toFloat(), 1f)
             if (onClick != null) {
                 background = rippleBackground(Color.TRANSPARENT, cornerRadiusDp = 8)
-                setPadding(dp(4), dp(4), dp(4), dp(4))
+                setPadding(0, dp(4), dp(4), dp(4))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { onClick() }
@@ -978,6 +1003,7 @@ class DeviceInfoActivity : Activity() {
         Button(this).apply {
             text = label
             isAllCaps = false
+            gravity = Gravity.CENTER
             setTextColor(fgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
