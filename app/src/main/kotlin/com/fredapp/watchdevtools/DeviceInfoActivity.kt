@@ -16,6 +16,7 @@ import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -35,7 +36,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -53,10 +56,17 @@ import java.net.Inet6Address
 import java.net.NetworkInterface
 import java.util.Locale
 
-private const val CARD_SURFACE = 0xFF1B1C1E.toInt()
+private const val CARD_SURFACE = 0xFF1A1C1E.toInt()
+private const val CARD_STROKE = 0xFF2C2F33.toInt()
 private const val SECTION_ACCENT = 0xFFA8C7FA.toInt()
+private const val BADGE_BG = 0xFF152536.toInt()
+private const val BADGE_STROKE = 0xFF335C85.toInt()
 private const val LABEL_MUTED = 0xFF9AA0A6.toInt()
 private const val VALUE_PRIMARY = 0xFFF1F3F4.toInt()
+private const val STATUS_POSITIVE = 0xFF81C784.toInt()
+private const val STATUS_WARNING = 0xFFFFB74D.toInt()
+private const val STATUS_INACTIVE = 0xFF8E918F.toInt()
+private const val RIPPLE_COLOR = 0x33FFFFFF
 private const val BTN_PRIMARY_BG = 0xFF004A77.toInt()
 private const val BTN_PRIMARY_FG = 0xFFC2E7FF.toInt()
 private const val BTN_SECONDARY_BG = 0xFF282A2D.toInt()
@@ -141,25 +151,49 @@ class DeviceInfoActivity : Activity() {
             isVerticalScrollBarEnabled = true
         }
 
+        val isRound = resources.configuration.isScreenRound
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(26), dp(16), dp(28))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(
+                dp(if (isRound) 18 else 14),
+                dp(if (isRound) 28 else 16),
+                dp(if (isRound) 18 else 14),
+                dp(if (isRound) 48 else 24),
+            )
         }
 
         val header = TextView(this).apply {
             text = getString(R.string.app_name)
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         root.addView(header)
 
         subtitleView = TextView(this).apply {
             setTextColor(SECTION_ACCENT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(2), 0, dp(8))
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(BADGE_BG)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), BADGE_STROKE)
+            }
+            setPadding(dp(10), dp(3), dp(10), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(5)
+                bottomMargin = dp(4)
+            }
             visibility = View.GONE
         }
         root.addView(subtitleView)
@@ -167,17 +201,34 @@ class DeviceInfoActivity : Activity() {
         controlsContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         root.addView(controlsContainer)
 
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         root.addView(contentContainer)
 
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(6), dp(4), dp(8))
+            setPadding(
+                dp(if (isRound) 14 else 4),
+                dp(6),
+                dp(if (isRound) 14 else 4),
+                dp(4),
+            )
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
         actions.addView(
             actionButton(getString(R.string.info_btn_refresh), BTN_PRIMARY_BG, BTN_PRIMARY_FG) {
@@ -284,8 +335,10 @@ class DeviceInfoActivity : Activity() {
 
         // Quick controls
         controlsContainer.addView(
-            actionButton(
-                label = "${getString(R.string.chip_adb_wifi_title)} · ${if (adbWifi) onText else offText}",
+            toggleChip(
+                iconRes = R.drawable.ic_adb,
+                title = getString(R.string.chip_adb_wifi_title),
+                status = if (adbWifi) onText else offText,
                 bgColor = if (adbWifi) BTN_ADB_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (adbWifi) Color.WHITE else BTN_SECONDARY_FG,
             ) {
@@ -293,8 +346,10 @@ class DeviceInfoActivity : Activity() {
             }
         )
         controlsContainer.addView(
-            actionButton(
-                label = "${getString(R.string.btn_stay_awake)} · ${if (stayAwake) onText else offText}",
+            toggleChip(
+                iconRes = R.drawable.ic_awake,
+                title = getString(R.string.btn_stay_awake),
+                status = if (stayAwake) onText else offText,
                 bgColor = if (stayAwake) BTN_AWAKE_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (stayAwake) BTN_AWAKE_ON_FG else BTN_SECONDARY_FG,
             ) {
@@ -302,8 +357,10 @@ class DeviceInfoActivity : Activity() {
             }
         )
         controlsContainer.addView(
-            actionButton(
-                label = "${getString(R.string.btn_animations)} · $animScaleLabel",
+            toggleChip(
+                iconRes = R.drawable.ic_animations,
+                title = getString(R.string.btn_animations),
+                status = animScaleLabel,
                 bgColor = if (animationsDisabled) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
                 fgColor = if (animationsDisabled) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
             ) {
@@ -384,20 +441,18 @@ class DeviceInfoActivity : Activity() {
                 else -> addRow("SSID", none)
             }
         }
-        addRow("IPv4", netAddrs.ipv4 ?: none)
-        addRow("IPv6", netAddrs.ipv6 ?: none)
+        addRow("IPv4", netAddrs.ipv4 ?: none, monospace = netAddrs.ipv4 != null)
+        addRow("IPv6", netAddrs.ipv6 ?: none, monospace = netAddrs.ipv6 != null)
 
         val gateway = linkProps?.routes
             ?.firstOrNull { it.isDefaultRoute && it.gateway != null }
             ?.gateway?.hostAddress
-            ?: none
         val dns = linkProps?.dnsServers
             ?.mapNotNull { it.hostAddress?.substringBefore('%') }
             ?.takeIf { it.isNotEmpty() }
             ?.joinToString(", ")
-            ?: none
-        addRow(getString(R.string.info_label_gateway), gateway)
-        addRow("DNS", dns)
+        addRow(getString(R.string.info_label_gateway), gateway ?: none, monospace = gateway != null)
+        addRow("DNS", dns ?: none, monospace = dns != null)
 
         // Android redacts networkId to -1 without ACCESS_FINE_LOCATION, while still
         // populating non-location metrics (rssi, linkSpeed, frequency).
@@ -417,17 +472,34 @@ class DeviceInfoActivity : Activity() {
                 addRow(getString(R.string.info_label_band), "${wifiInfo.frequency} MHz ($band)")
             }
         }
-        addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden))
+        addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden), monospace = netAddrs.mac != null)
 
         // ADB & Dev flags card
         startCard(getString(R.string.info_section_adb))
-        addRow(getString(R.string.chip_adb_wifi_title), if (adbWifi) onText else offText)
-        addRow(getString(R.string.info_section_adb), if (adbUsb) onText else offText)
-        addRow(getString(R.string.btn_stay_awake), if (stayAwake) onText else offText)
-        addRow(getString(R.string.btn_animations), animScaleLabel)
+        addRow(
+            getString(R.string.chip_adb_wifi_title),
+            if (adbWifi) onText else offText,
+            valueColor = if (adbWifi) STATUS_WARNING else STATUS_INACTIVE,
+        )
+        addRow(
+            getString(R.string.info_section_adb),
+            if (adbUsb) onText else offText,
+            valueColor = if (adbUsb) STATUS_POSITIVE else STATUS_INACTIVE,
+        )
+        addRow(
+            getString(R.string.btn_stay_awake),
+            if (stayAwake) onText else offText,
+            valueColor = if (stayAwake) STATUS_POSITIVE else STATUS_INACTIVE,
+        )
+        addRow(
+            getString(R.string.btn_animations),
+            animScaleLabel,
+            valueColor = if (animationsDisabled) SECTION_ACCENT else VALUE_PRIMARY,
+        )
         addRow(
             "WRITE_SECURE",
-            getString(if (hasSecurePerm) R.string.info_granted else R.string.info_not_granted)
+            getString(if (hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
+            valueColor = if (hasSecurePerm) STATUS_POSITIVE else STATUS_WARNING,
         )
 
         // Battery card
@@ -443,10 +515,16 @@ class DeviceInfoActivity : Activity() {
             val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
                 status == BatteryManager.BATTERY_STATUS_FULL
 
-            addRow(getString(R.string.info_label_level), if (pct >= 0) "$pct%" else none)
+            val levelColor = when {
+                pct in 0..20 -> STATUS_WARNING
+                isCharging -> STATUS_POSITIVE
+                else -> VALUE_PRIMARY
+            }
+            addRow(getString(R.string.info_label_level), if (pct >= 0) "$pct%" else none, valueColor = levelColor)
             addRow(
                 getString(R.string.info_label_status),
-                getString(if (isCharging) R.string.info_charging else R.string.info_discharging)
+                getString(if (isCharging) R.string.info_charging else R.string.info_discharging),
+                valueColor = if (isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
             )
             addRow(getString(R.string.info_label_temp), String.format(Locale.US, "%.1f °C", tempC))
             if (voltageMv > 0) {
@@ -477,8 +555,8 @@ class DeviceInfoActivity : Activity() {
         )
         addRow(getString(R.string.info_label_model), "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH)
-        addRow(getString(R.string.info_label_build), Build.DISPLAY)
+        addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
+        addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true)
         addRow(
             getString(R.string.info_label_display),
             "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
@@ -752,12 +830,13 @@ class DeviceInfoActivity : Activity() {
     private fun startCard(title: String) {
         val cardBg = GradientDrawable().apply {
             setColor(CARD_SURFACE)
-            cornerRadius = dp(16).toFloat()
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), CARD_STROKE)
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -768,9 +847,10 @@ class DeviceInfoActivity : Activity() {
         val header = TextView(this).apply {
             text = title.uppercase(Locale.getDefault())
             setTextColor(SECTION_ACCENT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            letterSpacing = 0.08f
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, 0, 0, dp(5))
         }
         card.addView(header)
         contentContainer.addView(card)
@@ -781,10 +861,12 @@ class DeviceInfoActivity : Activity() {
         label: String,
         value: String,
         valueColor: Int = VALUE_PRIMARY,
+        monospace: Boolean = false,
         onClick: (() -> Unit)? = null,
     ) {
         val labelPart = "$label: "
-        val styled = SpannableStringBuilder(labelPart + value).apply {
+        val displayValue = if (onClick != null) "$value ›" else value
+        val styled = SpannableStringBuilder(labelPart + displayValue).apply {
             setSpan(
                 ForegroundColorSpan(LABEL_MUTED),
                 0,
@@ -797,17 +879,94 @@ class DeviceInfoActivity : Activity() {
                 length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
             )
+            if (monospace) {
+                setSpan(
+                    TypefaceSpan("monospace"),
+                    labelPart.length,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
         }
         val tv = TextView(this).apply {
             text = styled
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(2), 0, dp(2))
+            setLineSpacing(dp(1).toFloat(), 1f)
             if (onClick != null) {
+                background = rippleBackground(Color.TRANSPARENT, cornerRadiusDp = 8)
+                setPadding(dp(4), dp(4), dp(4), dp(4))
                 isClickable = true
+                isFocusable = true
                 setOnClickListener { onClick() }
+            } else {
+                setPadding(0, dp(2), 0, dp(2))
             }
         }
         (currentCard ?: contentContainer).addView(tv)
+    }
+
+    private fun toggleChip(
+        @DrawableRes iconRes: Int,
+        title: String,
+        status: String,
+        bgColor: Int,
+        fgColor: Int,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val secondaryFg = (fgColor and 0x00FFFFFF) or 0xCC000000.toInt()
+        val chip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rippleBackground(bgColor, cornerRadiusDp = 26)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            minimumHeight = dp(52)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$title, $status"
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(6)
+            }
+            setOnClickListener { onClick() }
+        }
+
+        val iconView = ImageView(this).apply {
+            setImageResource(iconRes)
+            imageTintList = ColorStateList.valueOf(fgColor)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                marginEnd = dp(10)
+            }
+        }
+        chip.addView(iconView)
+
+        val textColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        textColumn.addView(
+            TextView(this).apply {
+                text = title
+                setTextColor(fgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                typeface = Typeface.DEFAULT_BOLD
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        )
+        textColumn.addView(
+            TextView(this).apply {
+                text = status
+                setTextColor(secondaryFg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        )
+        chip.addView(textColumn)
+        return chip
     }
 
     private fun actionButton(
@@ -815,19 +974,15 @@ class DeviceInfoActivity : Activity() {
         bgColor: Int,
         fgColor: Int,
         onClick: () -> Unit,
-    ): Button {
-        val bg = GradientDrawable().apply {
-            setColor(bgColor)
-            cornerRadius = dp(22).toFloat()
-        }
-        return Button(this).apply {
+    ): Button =
+        Button(this).apply {
             text = label
             isAllCaps = false
             setTextColor(fgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
-            background = bg
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = rippleBackground(bgColor, cornerRadiusDp = 24)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -836,7 +991,6 @@ class DeviceInfoActivity : Activity() {
             }
             setOnClickListener { onClick() }
         }
-    }
 
     private fun shortcutIconButton(
         @DrawableRes iconRes: Int,
@@ -845,23 +999,31 @@ class DeviceInfoActivity : Activity() {
         fgColor: Int,
         endMarginDp: Int,
         onClick: () -> Unit,
-    ): ImageButton {
-        val bg = GradientDrawable().apply {
-            setColor(bgColor)
-            cornerRadius = dp(22).toFloat()
-        }
-        return ImageButton(this).apply {
+    ): ImageButton =
+        ImageButton(this).apply {
             setImageResource(iconRes)
             imageTintList = ColorStateList.valueOf(fgColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = contentDesc
-            background = bg
+            background = rippleBackground(bgColor, cornerRadiusDp = 22)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginEnd = dp(endMarginDp)
             }
             setOnClickListener { onClick() }
         }
+
+    private fun rippleBackground(bgColor: Int, cornerRadiusDp: Int): RippleDrawable {
+        val radius = dp(cornerRadiusDp).toFloat()
+        val content = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = radius
+        }
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radius
+        }
+        return RippleDrawable(ColorStateList.valueOf(RIPPLE_COLOR), content, mask)
     }
 
     private fun dp(value: Int): Int =
