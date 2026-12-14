@@ -23,6 +23,8 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.LinkProperties
@@ -91,6 +93,19 @@ class DeviceInfoActivity : Activity() {
     private var headerTapCount = 0
     private var lastHeaderTapMs = 0L
     private var lastBatteryRefreshMs = 0L
+    private var sensorsExpanded = false
+    private val allSensors: List<Sensor> by lazy {
+        getSystemService(SensorManager::class.java)
+            ?.getSensorList(Sensor.TYPE_ALL)
+            ?.sortedWith(
+                compareBy<Sensor>(
+                    { it.type >= Sensor.TYPE_DEVICE_PRIVATE_BASE },
+                    { if (it.type < Sensor.TYPE_DEVICE_PRIVATE_BASE) it.type else Int.MAX_VALUE },
+                    { it.name.lowercase(Locale.US) },
+                )
+            )
+            .orEmpty()
+    }
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
@@ -361,6 +376,7 @@ class DeviceInfoActivity : Activity() {
         renderBatteryCard(none)
         renderMemoryCard()
         renderSystemCard(none, flags.theme)
+        renderSensorsCard(none)
 
         if (!scrollToInfoPending && savedScrollY > 0) {
             scrollView.post { scrollView.scrollTo(0, savedScrollY) }
@@ -743,6 +759,45 @@ class DeviceInfoActivity : Activity() {
         val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (bootCount >= 0) {
             addRow(getString(R.string.info_label_boots), bootCount.toString())
+        }
+    }
+
+    // Reads the static hardware sensor table via SensorManager (no active sensor listeners
+    // and no runtime permissions required, so zero battery impact).
+    private fun renderSensorsCard(none: String) {
+        startCard(getString(R.string.info_section_sensors))
+        val sensors = allSensors
+        if (sensors.isEmpty()) {
+            addRow(getString(R.string.info_label_total), none)
+            return
+        }
+        val stdCount = sensors.count { it.type < Sensor.TYPE_DEVICE_PRIVATE_BASE }
+        val oemCount = sensors.size - stdCount
+        addRow(
+            getString(R.string.info_label_total),
+            "${sensors.size} ($stdCount std · $oemCount OEM)",
+        )
+        addRow(
+            getString(R.string.info_label_list),
+            getString(if (sensorsExpanded) R.string.info_sensors_hide else R.string.info_sensors_show),
+            valueColor = palette.sectionAccent,
+        ) {
+            sensorsExpanded = !sensorsExpanded
+            refresh()
+        }
+        if (sensorsExpanded) {
+            for (sensor in sensors) {
+                addRow(
+                    label = formatSensorTypeLabel(sensor.stringType, sensor.type),
+                    value = formatSensorDetails(
+                        name = sensor.name,
+                        vendor = sensor.vendor,
+                        powerMa = sensor.power,
+                        isWakeUp = sensor.isWakeUpSensor,
+                    ),
+                    compactMono = true,
+                )
+            }
         }
     }
 

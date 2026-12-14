@@ -97,4 +97,9 @@
     <string name="easter_egg_matrix">Wake up, Neo…</string>
     <string name="easter_egg_cyberpunk">Wake up, Samurai.</string>
     <string name="easter_egg_default">Back to reality.</string>
+    <string name="info_section_sensors">Sensors</string>
+    <string name="info_label_total">Total</string>
+    <string name="info_label_list">List</string>
+    <string name="info_sensors_show">Show all</string>
+    <string name="info_sensors_hide">Hide list</string>
 </resources>

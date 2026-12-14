@@ -98,4 +98,9 @@
     <string name="easter_egg_matrix">Réveille-toi, Neo…</string>
     <string name="easter_egg_cyberpunk">Debout, Samouraï.</string>
     <string name="easter_egg_default">Retour à la réalité.</string>
+    <string name="info_section_sensors">Capteurs</string>
+    <string name="info_label_total">Total</string>
+    <string name="info_label_list">Liste</string>
+    <string name="info_sensors_show">Afficher tout</string>
+    <string name="info_sensors_hide">Masquer</string>
 </resources>

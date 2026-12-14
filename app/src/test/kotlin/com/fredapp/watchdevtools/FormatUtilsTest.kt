@@ -129,4 +129,19 @@ class FormatUtilsTest {
         assertEquals(true, chargingChanged.hasMajorChangeFrom(base))
         assertEquals(true, base.hasMajorChangeFrom(null))
     }
+
+    @Test
+    fun sensorFormatting_handlesStandardOemAndFallback() {
+        assertEquals("gyroscope", formatSensorTypeLabel("android.sensor.gyroscope", 4))
+        assertEquals("oem.ecg", formatSensorTypeLabel("com.samsung.sensor.ecg", 69669))
+        assertEquals("type_42", formatSensorTypeLabel("", 42))
+        assertEquals(
+            "LSM6DSO Gyroscope · STM · 0.55 mA",
+            formatSensorDetails("LSM6DSO Gyroscope", "STM", 0.55f, false),
+        )
+        assertEquals(
+            "wrist_tilt_gesture · Samsung · wake",
+            formatSensorDetails("wrist_tilt_gesture", "Samsung", 0f, true),
+        )
+    }
 }

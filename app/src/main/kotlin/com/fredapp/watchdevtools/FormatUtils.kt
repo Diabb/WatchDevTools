@@ -104,3 +104,28 @@ internal fun formatTileHeader(
     if (isAdbWifiOn && showIpv4 && ipv4 != null) return ipv4
     return if (batteryPct in 0 until LOW_BATTERY_THRESHOLD) "$appName · $batteryPct%" else appName
 }
+
+internal fun formatSensorTypeLabel(stringType: String?, typeId: Int): String {
+    val raw = stringType?.takeIf { it.isNotBlank() }
+    if (raw != null) {
+        val tail = raw.substringAfterLast('.')
+        return if (raw.startsWith("android.sensor.")) tail else "oem.$tail"
+    }
+    return "type_$typeId"
+}
+
+internal fun formatSensorDetails(
+    name: String,
+    vendor: String?,
+    powerMa: Float,
+    isWakeUp: Boolean,
+): String = buildList {
+    add(name.trim())
+    vendor?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
+    if (powerMa > 0f) {
+        add(String.format(Locale.US, "%.2g mA", powerMa))
+    }
+    if (isWakeUp) {
+        add("wake")
+    }
+}.joinToString(" · ")
