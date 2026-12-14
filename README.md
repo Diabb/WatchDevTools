@@ -4,15 +4,15 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
 
 ## Features
 
-- **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or Galaxy Watch button double-press) with live 1-tap toggles, Wi-Fi/Bluetooth/Developer options shortcuts, and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
-- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus toggle ADB USB (`adb_enabled`), cycle system animation scales (`1x` / `0.5x` / `0x`), or trigger a 1-tap **Lockdown** (disables ADB Wi-Fi + ADB USB and resets animations to `1x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights active toggles, displays the watch's local IPv4 address when ADB Wi-Fi is on (hide the app badge and the tile header with the **Header IP** row in the ADB card) or shows battery % in the tile header when below 20% and IPv4 is not displayed, and automatically falls back to opening Developer options if the permission is not granted
-- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons adopt Material 3 filled colors when active and tonal surface colors when inactive; tapping outside a button refreshes the tile on demand
-- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, keeps the screen on while open, scrollable via the rotating bezel, preserves scroll position on live refreshes, long-press any diagnostic row to copy its value) showing:
-  - **Network**: active transport, Internet reachability (validated / captive portal), VPN status, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP proxy (when configured), Wi-Fi RSSI/link speed/band + channel, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
-  - **ADB**: `ADB Wi-Fi`, `ADB` (1-tap toggle), `Stay awake`, `Animations`, `WRITE_SECURE_SETTINGS` grant status, **Header IP** toggle, and 1-tap **Lockdown**
-  - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), health, temperature, voltage, and charge counter (mAh, when supported) (live-updated from `ACTION_BATTERY_CHANGED` broadcasts, only when displayed metrics change)
+- **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or watch shortcut button) with a compact 3×2 controls grid and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
+- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`), Stay awake while charging (`stay_on_while_plugged_in`), and system animation scales (`1x` / `0.5x` / `0x`) directly from both the app and the tile (`LoadAction`), plus toggle ADB USB (`adb_enabled`) or trigger **Lockdown** (2-tap confirmation within 3 s: disables ADB Wi-Fi + ADB USB and resets animations to `1x`) from the app after granting `WRITE_SECURE_SETTINGS` once via ADB; displays the watch's local IPv4 address when ADB Wi-Fi is on (configurable via **Header IP**) or battery % in the tile header below 20%, and falls back to Developer options if the permission is not granted
+- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons reflect live radio state; tapping outside a button refreshes the tile on demand
+- **Technical Device Info (`Info` / `Infos`)** - Pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, scrollable via the rotating bezel, preserves scroll position on live refreshes, long-press any diagnostic row to copy its value) showing:
+  - **Network**: active transport, Internet reachability (validated / captive portal), VPN status, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP proxy (when configured), Wi-Fi RSSI/link speed/band + channel, and MAC address when exposed by the platform (plus an **About (MAC)** shortcut to system settings)
+  - **ADB**: `ADB USB` (1-tap toggle), `WRITE_SECURE_SETTINGS` grant status, **Header IP** toggle, and **Lockdown** (2-tap confirmation)
+  - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), health, temperature, voltage, and charge counter (mAh, when supported), live-updated from `ACTION_BATTERY_CHANGED` (immediate on %/charge/health changes, throttled to 10 s for minor mV/0.1 °C jitter)
   - **Memory**: available/total RAM and internal storage
-  - **System**: model, Android/API version, security patch, build, supported ABIs, kernel release, app version, display (resolution/DPI/shape), uptime, and boot count
+  - **System**: model, Android/API version, security patch, build, supported ABIs, kernel release, app version, theme (`Default` / `Matrix` / `Cyberpunk`, also unlockable via a 7-tap Easter egg on the `DevTools` header), display (resolution/DPI/shape), uptime, and boot count
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
 
@@ -24,7 +24,7 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
 
 ## Installation
 
-Download the latest `WatchDevTools-*.apk` (and verify `SHA256SUMS.txt`) from [Releases](https://github.com/Diabb/WatchDevTools/releases).
+Download the latest `WatchDevTools-*.apk` (and verify `SHA256SUMS.txt`) from [Releases](https://github.com/FredApps/WatchDevTools/releases).
 
 Install it on a Wear OS watch with wireless debugging:
 
@@ -126,7 +126,7 @@ Before tagging a release:
 
 - The app uses `androidx.wear.tiles` (`Material3TileService`) and `androidx.wear.protolayout:protolayout-material3` with automatic inline resource registration and no background services
 - Unit tests (`./gradlew testDebugUnitTest`, also run by CI via `./gradlew build`) cover the pure helpers (`formatMac`, `formatUptime`, `formatAnimScale`, `wifiFrequencyToChannel`, `parseBatterySnapshot`, `formatTileHeader` in `FormatUtils.kt`) and the Settings-action allowlist in `LaunchDevOptionsActivity`
-- Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds (~618 KB unsigned release APK)
+- Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds
 - Privileged `Settings.Global` toggles run inside `DevOptionsTileService` via ProtoLayout `LoadAction` (protected by `BIND_TILE_PROVIDER`); `LaunchDevOptionsActivity` (NoDisplay theme) only opens allowlisted Settings screens, and `DeviceInfoActivity` displays live diagnostics
 
 ## Package
