@@ -58,8 +58,6 @@ private const val CLICK_DEV_OPTIONS = "dev"
 private const val CLICK_INFO = "info"
 private const val CLICK_REFRESH = "refresh"
 
-private const val WHITE = 0xFFFFFFFF.toInt()
-
 /**
  * Material 3 Wear OS tile mirroring [DeviceInfoActivity]'s 3×2 quick-controls grid:
  * top row of 1-tap direct toggles (`ADB Wi-Fi`, `Stay awake`, `Animations`) via [loadAction],
@@ -112,20 +110,69 @@ class DevOptionsTileService : Material3TileService() {
         val showingIpv4 = ipv4 != null
         val isLowBattery = batteryPct in 0 until LOW_BATTERY_THRESHOLD
 
-        val toggleOffColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
-        val shortcutOnColors = filledTonalButtonColors()
-        val shortcutOffColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurfaceVariant)
+        val palette = flags.theme.palette()
+        val isCustomTheme = flags.theme != AppTheme.DEFAULT
+        val toggleOffColors = if (isCustomTheme) {
+            ButtonColors(
+                containerColor = palette.toggleOffBg.argb,
+                iconColor = palette.btnSecondaryFg.argb,
+                labelColor = palette.btnSecondaryFg.argb,
+                secondaryLabelColor = palette.labelMuted.argb,
+            )
+        } else {
+            filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
+        }
+        val shortcutOnColors = if (isCustomTheme) {
+            ButtonColors(
+                containerColor = palette.btnSecondaryBg.argb,
+                iconColor = palette.sectionAccent.argb,
+                labelColor = palette.btnSecondaryFg.argb,
+                secondaryLabelColor = palette.labelMuted.argb,
+            )
+        } else {
+            filledTonalButtonColors()
+        }
+        val shortcutOffColors = if (isCustomTheme) {
+            ButtonColors(
+                containerColor = palette.btnSecondaryBg.argb,
+                iconColor = palette.labelMuted.argb,
+                labelColor = palette.labelMuted.argb,
+                secondaryLabelColor = palette.labelMuted.argb,
+            )
+        } else {
+            filledTonalButtonColors().copy(iconColor = colorScheme.onSurfaceVariant)
+        }
+        val shortcutNeutralColors = if (isCustomTheme) {
+            ButtonColors(
+                containerColor = palette.btnSecondaryBg.argb,
+                iconColor = palette.btnSecondaryFg.argb,
+                labelColor = palette.btnSecondaryFg.argb,
+                secondaryLabelColor = palette.labelMuted.argb,
+            )
+        } else {
+            toggleOffColors
+        }
+        val animActiveColors = if (isCustomTheme) {
+            ButtonColors(
+                containerColor = palette.btnPrimaryBg.argb,
+                iconColor = palette.btnPrimaryFg.argb,
+                labelColor = palette.btnPrimaryFg.argb,
+                secondaryLabelColor = palette.btnPrimaryFg.argb,
+            )
+        } else {
+            filledButtonColors()
+        }
         val adbActiveColors = ButtonColors(
-            containerColor = COLOR_ADB_ON_BG.argb,
-            iconColor = WHITE.argb,
-            labelColor = WHITE.argb,
-            secondaryLabelColor = WHITE.argb,
+            containerColor = palette.adbOnBg.argb,
+            iconColor = palette.adbOnFg.argb,
+            labelColor = palette.adbOnFg.argb,
+            secondaryLabelColor = palette.adbOnFg.argb,
         )
         val awakeActiveColors = ButtonColors(
-            containerColor = COLOR_AWAKE_ON_BG.argb,
-            iconColor = COLOR_AWAKE_ON_FG.argb,
-            labelColor = COLOR_AWAKE_ON_FG.argb,
-            secondaryLabelColor = COLOR_AWAKE_ON_FG.argb,
+            containerColor = palette.awakeOnBg.argb,
+            iconColor = palette.awakeOnFg.argb,
+            labelColor = palette.awakeOnFg.argb,
+            secondaryLabelColor = palette.awakeOnFg.argb,
         )
 
         val layout = primaryLayout(
@@ -134,10 +181,10 @@ class DevOptionsTileService : Material3TileService() {
                     text = headerText.layoutString,
                     typography = Typography.TITLE_SMALL,
                     color = when {
-                        showingIpv4 -> colorScheme.primary
-                        isLowBattery -> colorScheme.error
-                        flags.adbWifi -> colorScheme.primary
-                        else -> colorScheme.onSurfaceVariant
+                        showingIpv4 -> if (isCustomTheme) palette.sectionAccent.argb else colorScheme.primary
+                        isLowBattery -> if (isCustomTheme) palette.statusWarning.argb else colorScheme.error
+                        flags.adbWifi -> if (isCustomTheme) palette.sectionAccent.argb else colorScheme.primary
+                        else -> if (isCustomTheme) palette.headerText.argb else colorScheme.onSurfaceVariant
                     },
                 )
             },
@@ -186,7 +233,7 @@ class DevOptionsTileService : Material3TileService() {
                                     height = expand(),
                                     shape = if (flags.animationsCustom) shapes.medium else shapes.full,
                                     colors = if (flags.animationsCustom) {
-                                        filledButtonColors()
+                                        animActiveColors
                                     } else {
                                         toggleOffColors
                                     },
@@ -231,7 +278,7 @@ class DevOptionsTileService : Material3TileService() {
                                     ),
                                     iconRes = R.drawable.ic_settings,
                                     contentDesc = getString(R.string.btn_dev_options),
-                                    colors = toggleOffColors,
+                                    colors = shortcutNeutralColors,
                                 )
                             }
                         }
@@ -252,7 +299,7 @@ class DevOptionsTileService : Material3TileService() {
                             ),
                         ),
                     ),
-                    colors = filledTonalButtonColors(),
+                    colors = if (isCustomTheme) shortcutOnColors else filledTonalButtonColors(),
                 ) {
                     text(getString(R.string.btn_info).layoutString)
                 }

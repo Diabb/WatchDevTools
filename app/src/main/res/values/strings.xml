@@ -87,4 +87,15 @@
     <string name="toast_animations_off">Animations 0x (disabled)</string>
     <string name="toast_animations_half">Animations 0.5x (fast)</string>
     <string name="toast_animations_on">Animations 1x (default)</string>
+    <string name="info_label_theme">Theme</string>
+    <string name="theme_default">Default</string>
+    <string name="theme_matrix">Matrix</string>
+    <string name="theme_cyberpunk">Cyberpunk</string>
+    <plurals name="easter_egg_countdown">
+        <item quantity="one">%1$d tap left…</item>
+        <item quantity="other">%1$d taps left…</item>
+    </plurals>
+    <string name="easter_egg_matrix">Wake up, Neo…</string>
+    <string name="easter_egg_cyberpunk">Wake up, Samurai.</string>
+    <string name="easter_egg_default">Back to reality.</string>
 </resources>
