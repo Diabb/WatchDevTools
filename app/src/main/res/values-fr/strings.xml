@@ -44,9 +44,11 @@
     <string name="info_screen_rect">rect.</string>
     <string name="info_label_uptime">Activité</string>
     <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
+    <string name="chip_adb_wifi_short">ADB</string>
     <string name="status_on">Actif</string>
     <string name="status_off">Inactif</string>
     <string name="btn_stay_awake">Écran actif</string>
+    <string name="btn_stay_awake_short">Écran</string>
     <string name="toast_stay_awake_on">Écran actif en charge : ON</string>
     <string name="toast_stay_awake_off">Écran actif en charge : OFF</string>
     <string name="btn_animations">Animations</string>

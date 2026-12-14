@@ -350,46 +350,60 @@ class DeviceInfoActivity : Activity() {
         offText: String,
         animScaleLabel: String,
     ) {
-        controlsContainer.addView(
-            toggleChip(
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4)
+            }
+        }
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_adb,
-                title = getString(R.string.chip_adb_wifi_title),
-                status = if (flags.adbWifi) onText else offText,
+                label = getString(R.string.chip_adb_wifi_short),
+                contentDesc = "${getString(R.string.chip_adb_wifi_title)}, ${if (flags.adbWifi) onText else offText}",
                 bgColor = if (flags.adbWifi) COLOR_ADB_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (flags.adbWifi) Color.WHITE else BTN_SECONDARY_FG,
+                endMarginDp = 6,
             ) {
                 toggleAdbWifi()
             }
         )
-        controlsContainer.addView(
-            toggleChip(
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_awake,
-                title = getString(R.string.btn_stay_awake),
-                status = if (flags.stayAwake) onText else offText,
+                label = getString(R.string.btn_stay_awake_short),
+                contentDesc = "${getString(R.string.btn_stay_awake)}, ${if (flags.stayAwake) onText else offText}",
                 bgColor = if (flags.stayAwake) COLOR_AWAKE_ON_BG else BTN_SECONDARY_BG,
                 fgColor = if (flags.stayAwake) COLOR_AWAKE_ON_FG else BTN_SECONDARY_FG,
+                endMarginDp = 6,
             ) {
                 toggleStayAwake()
             }
         )
-        controlsContainer.addView(
-            toggleChip(
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_animations,
-                title = getString(R.string.btn_animations),
-                status = animScaleLabel,
+                label = animScaleLabel,
+                contentDesc = "${getString(R.string.btn_animations)}, $animScaleLabel",
                 bgColor = if (flags.animationsCustom) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
                 fgColor = if (flags.animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                endMarginDp = 0,
             ) {
                 cycleAnimations(flags.animScale)
             }
         )
+        controlsContainer.addView(toggleRow)
+
         val shortcutRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(8)
+                topMargin = dp(6)
             }
         }
         shortcutRow.addView(
@@ -1036,71 +1050,57 @@ class DeviceInfoActivity : Activity() {
         (currentCard ?: contentContainer).addView(tv)
     }
 
-    private fun toggleChip(
+    private fun toggleTileButton(
         @DrawableRes iconRes: Int,
-        title: String,
-        status: String,
+        label: String,
+        contentDesc: String,
         bgColor: Int,
         fgColor: Int,
+        endMarginDp: Int,
         onClick: () -> Unit,
     ): LinearLayout {
-        val secondaryFg = (fgColor and 0x00FFFFFF) or 0xCC000000.toInt()
-        val chip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rippleBackground(bgColor, cornerRadiusDp = 26)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            minimumHeight = dp(52)
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rippleBackground(bgColor, cornerRadiusDp = 18)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
             isClickable = true
             isFocusable = true
-            contentDescription = "$title, $status"
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(6)
+            contentDescription = contentDesc
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                marginEnd = dp(endMarginDp)
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onClick()
             }
         }
-
-        val iconView = ImageView(this).apply {
-            setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(fgColor)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                marginEnd = dp(10)
+        tile.addView(
+            ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(fgColor)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             }
-        }
-        chip.addView(iconView)
-
-        val textColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        textColumn.addView(
+        )
+        tile.addView(
             TextView(this).apply {
-                text = title
+                text = label
                 setTextColor(fgColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(2)
+                }
             }
         )
-        textColumn.addView(
-            TextView(this).apply {
-                text = status
-                setTextColor(secondaryFg)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-        )
-        chip.addView(textColumn)
-        return chip
+        return tile
     }
 
     private fun actionButton(
@@ -1140,12 +1140,15 @@ class DeviceInfoActivity : Activity() {
             imageTintList = ColorStateList.valueOf(fgColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = contentDesc
-            background = rippleBackground(bgColor, cornerRadiusDp = 22)
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+            background = rippleBackground(bgColor, cornerRadiusDp = 18)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply {
                 marginEnd = dp(endMarginDp)
             }
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
         }
 
     private fun rippleBackground(bgColor: Int, cornerRadiusDp: Int): RippleDrawable {

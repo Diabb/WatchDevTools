@@ -44,9 +44,11 @@
     <string name="info_screen_rect">rect</string>
     <string name="info_label_uptime">Uptime</string>
     <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
+    <string name="chip_adb_wifi_short">ADB</string>
     <string name="status_on">ON</string>
     <string name="status_off">OFF</string>
     <string name="btn_stay_awake">Stay awake</string>
+    <string name="btn_stay_awake_short">Awake</string>
     <string name="toast_stay_awake_on">Stay awake ON (charging)</string>
     <string name="toast_stay_awake_off">Stay awake OFF</string>
     <string name="btn_animations">Animations</string>
