@@ -4,8 +4,11 @@
 
 package com.fredapp.watchdevtools
 
+import android.os.BatteryManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FormatUtilsTest {
@@ -44,5 +47,55 @@ class FormatUtilsTest {
         assertEquals("0x", formatAnimScale(0f))
         assertEquals("1x", formatAnimScale(1f))
         assertEquals("0.5x", formatAnimScale(0.5f))
+    }
+
+    @Test
+    fun wifiFrequencyToChannel_maps24_5_and6GHzBands() {
+        assertEquals(6, wifiFrequencyToChannel(2437))
+        assertEquals(14, wifiFrequencyToChannel(2484))
+        assertEquals(36, wifiFrequencyToChannel(5180))
+        assertEquals(149, wifiFrequencyToChannel(5745))
+        assertEquals(2, wifiFrequencyToChannel(5935))
+        assertEquals(1, wifiFrequencyToChannel(5955))
+        assertNull(wifiFrequencyToChannel(0))
+        assertNull(wifiFrequencyToChannel(2413))
+    }
+
+    @Test
+    fun parseBatterySnapshot_handlesChargingAndInvalidScale() {
+        val charging = parseBatterySnapshot(
+            level = 42,
+            scale = 100,
+            status = BatteryManager.BATTERY_STATUS_CHARGING,
+            plugged = BatteryManager.BATTERY_PLUGGED_WIRELESS,
+            health = BatteryManager.BATTERY_HEALTH_GOOD,
+            tempTenths = 315,
+            voltageMv = 4120,
+        )
+        assertEquals(42, charging.pct)
+        assertTrue(charging.isCharging)
+        assertEquals(BatteryManager.BATTERY_PLUGGED_WIRELESS, charging.plugged)
+        assertEquals(BatteryManager.BATTERY_HEALTH_GOOD, charging.health)
+
+        val unknown = parseBatterySnapshot(
+            level = -1,
+            scale = 0,
+            status = BatteryManager.BATTERY_STATUS_DISCHARGING,
+            plugged = 0,
+            health = BatteryManager.BATTERY_HEALTH_UNKNOWN,
+            tempTenths = 0,
+            voltageMv = 0,
+        )
+        assertEquals(-1, unknown.pct)
+        assertFalse(unknown.isCharging)
+    }
+
+    @Test
+    fun formatTileHeader_prioritizesIpOverLowBattery() {
+        assertEquals("DevTools", formatTileHeader("DevTools", "192.168.1.42", true, false, 80))
+        assertEquals("DevTools · 15%", formatTileHeader("DevTools", "192.168.1.42", true, false, 15))
+        assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 15))
+        assertEquals("DevTools · 19%", formatTileHeader("DevTools", "192.168.1.42", false, true, 19))
+        assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 20))
     }
 }

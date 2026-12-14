@@ -4,7 +4,54 @@
 
 package com.fredapp.watchdevtools
 
+import android.content.Intent
+import android.os.BatteryManager
 import java.util.Locale
+
+internal const val LOW_BATTERY_THRESHOLD = 20
+
+internal data class BatterySnapshot(
+    val pct: Int,
+    val isCharging: Boolean,
+    val plugged: Int,
+    val health: Int,
+    val tempTenths: Int,
+    val voltageMv: Int,
+)
+
+internal fun parseBatterySnapshot(
+    level: Int,
+    scale: Int,
+    status: Int,
+    plugged: Int,
+    health: Int,
+    tempTenths: Int,
+    voltageMv: Int,
+): BatterySnapshot {
+    val safeScale = scale.coerceAtLeast(1)
+    val pct = if (level >= 0) (level * 100) / safeScale else -1
+    val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+        status == BatteryManager.BATTERY_STATUS_FULL
+    return BatterySnapshot(
+        pct = pct,
+        isCharging = isCharging,
+        plugged = plugged,
+        health = health,
+        tempTenths = tempTenths,
+        voltageMv = voltageMv,
+    )
+}
+
+internal fun extractBatterySnapshot(intent: Intent): BatterySnapshot =
+    parseBatterySnapshot(
+        level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1),
+        scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
+        status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1),
+        plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
+        health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN),
+        tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
+        voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
+    )
 
 internal fun formatMac(bytes: ByteArray?): String? {
     if (bytes == null || bytes.size != 6) return null
@@ -29,3 +76,24 @@ internal fun formatAnimScale(scale: Float): String =
     } else {
         String.format(Locale.US, "%.1fx", scale)
     }
+
+internal fun wifiFrequencyToChannel(frequencyMhz: Int): Int? =
+    when {
+        frequencyMhz == 2484 -> 14
+        frequencyMhz in 2412..2472 && (frequencyMhz - 2412) % 5 == 0 -> (frequencyMhz - 2407) / 5
+        frequencyMhz in 5180..5885 && (frequencyMhz - 5000) % 5 == 0 -> (frequencyMhz - 5000) / 5
+        frequencyMhz == 5935 -> 2
+        frequencyMhz in 5955..7115 && (frequencyMhz - 5955) % 5 == 0 -> (frequencyMhz - 5950) / 5
+        else -> null
+    }
+
+internal fun formatTileHeader(
+    appName: String,
+    ipv4: String?,
+    showIpv4: Boolean,
+    isAdbWifiOn: Boolean,
+    batteryPct: Int,
+): String {
+    if (isAdbWifiOn && showIpv4 && ipv4 != null) return ipv4
+    return if (batteryPct in 0 until LOW_BATTERY_THRESHOLD) "$appName · $batteryPct%" else appName
+}

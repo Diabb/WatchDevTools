@@ -7,6 +7,8 @@ package com.fredapp.watchdevtools
 import android.Manifest
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -108,11 +110,19 @@ class DevOptionsTileService : Material3TileService() {
 
         val showIpv4 = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(PREF_SHOW_IPV4, true)
-        val headerText = if (isAdbWifiOn && showIpv4) {
-            localWifiIpv4() ?: getString(R.string.app_name)
-        } else {
-            getString(R.string.app_name)
-        }
+        val batteryPct = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.let { extractBatterySnapshot(it).pct }
+            ?: -1
+        val ipv4 = if (isAdbWifiOn && showIpv4) localWifiIpv4() else null
+        val headerText = formatTileHeader(
+            appName = getString(R.string.app_name),
+            ipv4 = ipv4,
+            showIpv4 = showIpv4,
+            isAdbWifiOn = isAdbWifiOn,
+            batteryPct = batteryPct,
+        )
+        val showingIpv4 = ipv4 != null
+        val isLowBattery = batteryPct in 0 until LOW_BATTERY_THRESHOLD
 
         val inactiveColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
         val adbActiveColors = ButtonColors(
@@ -133,7 +143,12 @@ class DevOptionsTileService : Material3TileService() {
                 text(
                     text = headerText.layoutString,
                     typography = Typography.TITLE_SMALL,
-                    color = if (isAdbWifiOn) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    color = when {
+                        showingIpv4 -> colorScheme.primary
+                        isLowBattery -> colorScheme.error
+                        isAdbWifiOn -> colorScheme.primary
+                        else -> colorScheme.onSurfaceVariant
+                    },
                 )
             },
             mainSlot = {

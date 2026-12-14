@@ -9,6 +9,8 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -37,6 +39,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.system.Os
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -44,8 +47,10 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -149,6 +154,7 @@ class DeviceInfoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scrollToInfoPending = intent.getBooleanExtra(EXTRA_SCROLL_TO_INFO, false)
 
         scrollView = ScrollView(this).apply {
@@ -304,6 +310,7 @@ class DeviceInfoActivity : Activity() {
     }
 
     private fun refresh() {
+        val savedScrollY = scrollView.scrollY
         controlsContainer.removeAllViews()
         contentContainer.removeAllViews()
         currentCard = null
@@ -418,11 +425,13 @@ class DeviceInfoActivity : Activity() {
 
         // Network card
         startCard(getString(R.string.info_section_network))
+        val hasVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         val transport = when {
             caps == null -> none
             caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> getString(R.string.btn_wifi)
             caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> getString(R.string.btn_bluetooth)
             caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> getString(R.string.info_transport_cellular)
+            hasVpn -> "VPN"
             else -> getString(R.string.info_transport_other)
         }
         val wifiInfo = readWifiInfo(caps)
@@ -435,6 +444,19 @@ class DeviceInfoActivity : Activity() {
         displayedWifiConnected = isWifiConnected
 
         addRow(getString(R.string.info_label_transport), transport)
+        if (caps != null) {
+            val isCaptivePortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
+            val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            val (internetText, internetColor) = when {
+                isCaptivePortal -> getString(R.string.info_internet_captive) to STATUS_WARNING
+                isValidated -> getString(R.string.info_internet_ok) to STATUS_POSITIVE
+                else -> getString(R.string.info_internet_no) to STATUS_WARNING
+            }
+            addRow(getString(R.string.info_label_internet), internetText, valueColor = internetColor)
+            if (hasVpn && transport != "VPN") {
+                addRow("VPN", onText, valueColor = STATUS_POSITIVE)
+            }
+        }
         if (isWifiConnected) {
             val hasFineLocation =
                 checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -463,6 +485,30 @@ class DeviceInfoActivity : Activity() {
             ?.joinToString(", ")
         addRow(getString(R.string.info_label_gateway), gateway ?: none, monospace = gateway != null)
         addRow("DNS", dns ?: none, monospace = dns != null)
+        if (linkProps != null) {
+            val privateDnsHost = linkProps.privateDnsServerName?.takeIf { it.isNotEmpty() }
+            val privateDnsValue = when {
+                !linkProps.isPrivateDnsActive -> offText
+                privateDnsHost != null -> privateDnsHost
+                else -> getString(R.string.info_private_dns_auto)
+            }
+            addRow(
+                getString(R.string.info_label_private_dns),
+                privateDnsValue,
+                monospace = privateDnsHost != null,
+            )
+        }
+        val proxy = cm?.defaultProxy
+        val proxyDisplay = when {
+            proxy == null -> null
+            proxy.pacFileUrl != Uri.EMPTY -> proxy.pacFileUrl.toString()
+            !proxy.host.isNullOrEmpty() ->
+                if (proxy.port > 0) "${proxy.host}:${proxy.port}" else proxy.host
+            else -> null
+        }
+        if (proxyDisplay != null) {
+            addRow("Proxy", proxyDisplay, monospace = true)
+        }
 
         // Android redacts networkId to -1 without ACCESS_FINE_LOCATION, while still
         // populating non-location metrics (rssi, linkSpeed, frequency).
@@ -479,7 +525,9 @@ class DeviceInfoActivity : Activity() {
                     wifiInfo.frequency >= 4900 -> "5 GHz"
                     else -> "2.4 GHz"
                 }
-                addRow(getString(R.string.info_label_band), "${wifiInfo.frequency} MHz ($band)")
+                val channel = wifiFrequencyToChannel(wifiInfo.frequency)
+                val bandDetail = if (channel != null) "$band · ch $channel" else band
+                addRow(getString(R.string.info_label_band), "${wifiInfo.frequency} MHz ($bandDetail)")
             }
         }
         addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden), monospace = netAddrs.mac != null)
@@ -495,7 +543,9 @@ class DeviceInfoActivity : Activity() {
             getString(R.string.info_section_adb),
             if (adbUsb) onText else offText,
             valueColor = if (adbUsb) STATUS_POSITIVE else STATUS_INACTIVE,
-        )
+        ) {
+            toggleAdbUsb()
+        }
         addRow(
             getString(R.string.btn_stay_awake),
             if (stayAwake) onText else offText,
@@ -521,6 +571,13 @@ class DeviceInfoActivity : Activity() {
             TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
             refresh()
         }
+        val needsLockdown = adbWifi || adbUsb || animationsCustom
+        addRow(
+            getString(R.string.info_label_lockdown),
+            getString(if (needsLockdown) R.string.info_lockdown_action else R.string.info_lockdown_safe),
+            valueColor = if (needsLockdown) STATUS_WARNING else STATUS_POSITIVE,
+            onClick = if (needsLockdown) ({ lockdown() }) else null,
+        )
 
         // Battery card
         startCard(getString(R.string.info_section_battery))
@@ -538,17 +595,35 @@ class DeviceInfoActivity : Activity() {
                 if (battery.pct >= 0) "${battery.pct}%" else none,
                 valueColor = levelColor,
             )
+            val pluggedLabel = if (battery.isCharging) pluggedSourceLabel(battery.plugged) else null
+            val statusBase = getString(
+                if (battery.isCharging) R.string.info_charging else R.string.info_discharging
+            )
+            val statusText = if (pluggedLabel != null) "$statusBase ($pluggedLabel)" else statusBase
             addRow(
                 getString(R.string.info_label_status),
-                getString(if (battery.isCharging) R.string.info_charging else R.string.info_discharging),
+                statusText,
                 valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
             )
+            batteryHealthLabel(battery.health)?.let { (healthText, isGood) ->
+                addRow(
+                    getString(R.string.info_label_health),
+                    healthText,
+                    valueColor = if (isGood) STATUS_POSITIVE else STATUS_WARNING,
+                )
+            }
             addRow(
                 getString(R.string.info_label_temp),
                 String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
             )
             if (battery.voltageMv > 0) {
                 addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
+            }
+            val chargeCounterUah = getSystemService(BatteryManager::class.java)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+                ?: 0
+            if (chargeCounterUah >= 1000) {
+                addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000} mAh")
             }
         }
 
@@ -577,6 +652,10 @@ class DeviceInfoActivity : Activity() {
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
         addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true)
+        if (Build.SUPPORTED_ABIS.isNotEmpty()) {
+            addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true)
+        }
+        addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true)
         val versionName = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
@@ -593,6 +672,14 @@ class DeviceInfoActivity : Activity() {
             "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
         )
         addRow(getString(R.string.info_label_uptime), formatUptime(SystemClock.elapsedRealtime()))
+        val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+        if (bootCount >= 0) {
+            addRow(getString(R.string.info_label_boots), bootCount.toString())
+        }
+
+        if (!scrollToInfoPending && savedScrollY > 0) {
+            scrollView.post { scrollView.scrollTo(0, savedScrollY) }
+        }
     }
 
     private fun readWifiInfo(caps: NetworkCapabilities?): WifiInfo? {
@@ -685,27 +772,30 @@ class DeviceInfoActivity : Activity() {
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
     }
 
-    private data class BatterySnapshot(
-        val pct: Int,
-        val isCharging: Boolean,
-        val tempTenths: Int,
-        val voltageMv: Int,
-    )
+    private fun pluggedSourceLabel(plugged: Int): String? =
+        when {
+            (plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0 ->
+                getString(R.string.info_plugged_wireless)
+            (plugged and BatteryManager.BATTERY_PLUGGED_USB) != 0 ->
+                getString(R.string.info_plugged_usb)
+            (plugged and BatteryManager.BATTERY_PLUGGED_AC) != 0 ->
+                getString(R.string.info_plugged_ac)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (plugged and BatteryManager.BATTERY_PLUGGED_DOCK) != 0 ->
+                getString(R.string.info_plugged_dock)
+            else -> null
+        }
 
-    private fun extractBatterySnapshot(intent: Intent): BatterySnapshot {
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-        val pct = if (level >= 0) (level * 100) / scale else -1
-        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
-        return BatterySnapshot(
-            pct = pct,
-            isCharging = isCharging,
-            tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
-            voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
-        )
-    }
+    private fun batteryHealthLabel(health: Int): Pair<String, Boolean>? =
+        when (health) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> getString(R.string.info_health_good) to true
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> getString(R.string.info_health_overheat) to false
+            BatteryManager.BATTERY_HEALTH_DEAD -> getString(R.string.info_health_dead) to false
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> getString(R.string.info_health_over_voltage) to false
+            BatteryManager.BATTERY_HEALTH_COLD -> getString(R.string.info_health_cold) to false
+            BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> getString(R.string.info_health_failure) to false
+            else -> null
+        }
 
     // Battery level/temperature only change over time (no Settings.Global event), so
     // listen to ACTION_BATTERY_CHANGED and re-render only when displayed metrics change
@@ -833,6 +923,39 @@ class DeviceInfoActivity : Activity() {
                 TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
                 refresh()
             }
+        } catch (_: SecurityException) {
+            Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun toggleAdbUsb() {
+        val toggled = toggleSecureGlobalSetting(
+            key = Settings.Global.ADB_ENABLED,
+            onValue = 1,
+            toastOnRes = R.string.toast_adb_usb_on,
+            toastOffRes = R.string.toast_adb_usb_off,
+        )
+        if (toggled) {
+            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            refresh()
+        } else {
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun lockdown() {
+        mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+        pendingAdbWifiEnable = false
+        try {
+            Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
+            Settings.Global.putInt(contentResolver, Settings.Global.ADB_ENABLED, 0)
+            for (key in ANIMATION_SCALE_KEYS) {
+                Settings.Global.putFloat(contentResolver, key, 1f)
+            }
+            Toast.makeText(this, R.string.toast_lockdown_done, Toast.LENGTH_SHORT).show()
+            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            refresh()
         } catch (_: SecurityException) {
             Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -983,9 +1106,24 @@ class DeviceInfoActivity : Activity() {
                 setPadding(0, dp(4), dp(4), dp(4))
                 isClickable = true
                 isFocusable = true
-                setOnClickListener { onClick() }
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onClick()
+                }
             } else {
                 setPadding(0, dp(2), 0, dp(2))
+                isLongClickable = true
+                setOnLongClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(label, value))
+                    Toast.makeText(
+                        this@DeviceInfoActivity,
+                        getString(R.string.toast_copied, label),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    true
+                }
             }
         }
         (currentCard ?: contentContainer).addView(tv)
@@ -1015,7 +1153,10 @@ class DeviceInfoActivity : Activity() {
             ).apply {
                 topMargin = dp(6)
             }
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
         }
 
         val iconView = ImageView(this).apply {
