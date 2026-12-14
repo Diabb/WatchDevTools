@@ -72,10 +72,12 @@
     <string name="info_plugged_usb">USB</string>
     <string name="info_plugged_wireless">Wireless</string>
     <string name="info_plugged_dock">Dock</string>
+    <string name="info_label_adb_usb">ADB USB</string>
     <string name="toast_adb_usb_on">ADB debugging ON</string>
     <string name="toast_adb_usb_off">ADB debugging OFF</string>
     <string name="info_label_lockdown">Lockdown</string>
     <string name="info_lockdown_action">ADB off + 1x</string>
+    <string name="info_lockdown_confirm">Tap again to confirm</string>
     <string name="info_lockdown_safe">Safe</string>
     <string name="toast_lockdown_done">Lockdown: ADB off, animations 1x</string>
     <string name="info_label_charge">Charge</string>
