@@ -136,7 +136,7 @@ class FormatUtilsTest {
         assertEquals("oem.ecg", formatSensorTypeLabel("com.samsung.sensor.ecg", 69669))
         assertEquals("type_42", formatSensorTypeLabel("", 42))
         assertEquals(
-            "LSM6DSO Gyroscope · STM · 0.55 mA",
+            "LSM6DSO Gyroscope · STM · 0.55\u00A0mA",
             formatSensorDetails("LSM6DSO Gyroscope", "STM", 0.55f, false),
         )
         assertEquals(

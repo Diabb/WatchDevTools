@@ -123,7 +123,7 @@ internal fun formatSensorDetails(
     add(name.trim())
     vendor?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) }
     if (powerMa > 0f) {
-        add(String.format(Locale.US, "%.2g mA", powerMa))
+        add(String.format(Locale.US, "%.2g\u00A0mA", powerMa))
     }
     if (isWakeUp) {
         add("wake")
