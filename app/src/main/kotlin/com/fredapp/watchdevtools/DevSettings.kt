@@ -15,14 +15,131 @@ internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
 internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
 internal const val PREFS_NAME = "watchdevtools_prefs"
 internal const val PREF_SHOW_IPV4 = "show_ipv4"
+internal const val PREF_APP_THEME = "app_theme"
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
         BatteryManager.BATTERY_PLUGGED_USB or
         BatteryManager.BATTERY_PLUGGED_WIRELESS
 
-internal const val COLOR_ADB_ON_BG = 0xFFB34700.toInt()
-internal const val COLOR_AWAKE_ON_BG = 0xFF1B5E20.toInt()
-internal const val COLOR_AWAKE_ON_FG = 0xFFC8E6C9.toInt()
+internal enum class AppTheme(val key: String) {
+    DEFAULT("default"),
+    MATRIX("matrix"),
+    CYBERPUNK("cyberpunk"),
+    ;
+
+    fun next(): AppTheme = entries[(ordinal + 1) % entries.size]
+
+    fun palette(): ThemePalette = when (this) {
+        DEFAULT -> DEFAULT_PALETTE
+        MATRIX -> MATRIX_PALETTE
+        CYBERPUNK -> CYBERPUNK_PALETTE
+    }
+
+    companion object {
+        fun fromKey(key: String?): AppTheme =
+            entries.firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
+internal data class ThemePalette(
+    val headerText: Int,
+    val cardSurface: Int,
+    val cardStroke: Int,
+    val sectionAccent: Int,
+    val badgeBg: Int,
+    val badgeStroke: Int,
+    val labelMuted: Int,
+    val valuePrimary: Int,
+    val statusPositive: Int,
+    val statusWarning: Int,
+    val statusInactive: Int,
+    val btnPrimaryBg: Int,
+    val btnPrimaryFg: Int,
+    val btnSecondaryBg: Int,
+    val btnSecondaryFg: Int,
+    val toggleOffBg: Int,
+    val toggleOffStroke: Int,
+    val adbOnBg: Int,
+    val adbOnFg: Int,
+    val awakeOnBg: Int,
+    val awakeOnFg: Int,
+    val useMonospaceHeader: Boolean,
+)
+
+private val DEFAULT_PALETTE = ThemePalette(
+    headerText = 0xFFFFFFFF.toInt(),
+    cardSurface = 0xFF1A1C1E.toInt(),
+    cardStroke = 0xFF2C2F33.toInt(),
+    sectionAccent = 0xFFA8C7FA.toInt(),
+    badgeBg = 0xFF152536.toInt(),
+    badgeStroke = 0xFF335C85.toInt(),
+    labelMuted = 0xFF9AA0A6.toInt(),
+    valuePrimary = 0xFFF1F3F4.toInt(),
+    statusPositive = 0xFF81C784.toInt(),
+    statusWarning = 0xFFFFB74D.toInt(),
+    statusInactive = 0xFF8E918F.toInt(),
+    btnPrimaryBg = 0xFF004A77.toInt(),
+    btnPrimaryFg = 0xFFC2E7FF.toInt(),
+    btnSecondaryBg = 0xFF282A2D.toInt(),
+    btnSecondaryFg = 0xFFE3E3E3.toInt(),
+    toggleOffBg = 0xFF141618.toInt(),
+    toggleOffStroke = 0xFF3C4043.toInt(),
+    adbOnBg = 0xFFB34700.toInt(),
+    adbOnFg = 0xFFFFFFFF.toInt(),
+    awakeOnBg = 0xFF1B5E20.toInt(),
+    awakeOnFg = 0xFFC8E6C9.toInt(),
+    useMonospaceHeader = false,
+)
+
+private val MATRIX_PALETTE = ThemePalette(
+    headerText = 0xFF69F0AE.toInt(),
+    cardSurface = 0xFF08150C.toInt(),
+    cardStroke = 0xFF1B4D2B.toInt(),
+    sectionAccent = 0xFF69F0AE.toInt(),
+    badgeBg = 0xFF072611.toInt(),
+    badgeStroke = 0xFF2E7D47.toInt(),
+    labelMuted = 0xFF66A378.toInt(),
+    valuePrimary = 0xFFD7FFE2.toInt(),
+    statusPositive = 0xFF69F0AE.toInt(),
+    statusWarning = 0xFFFFD54F.toInt(),
+    statusInactive = 0xFF6D8A74.toInt(),
+    btnPrimaryBg = 0xFF0B4F24.toInt(),
+    btnPrimaryFg = 0xFFB9F6CA.toInt(),
+    btnSecondaryBg = 0xFF112618.toInt(),
+    btnSecondaryFg = 0xFFC8E6C9.toInt(),
+    toggleOffBg = 0xFF06110A.toInt(),
+    toggleOffStroke = 0xFF245C36.toInt(),
+    adbOnBg = 0xFFA83800.toInt(),
+    adbOnFg = 0xFFFFFFFF.toInt(),
+    awakeOnBg = 0xFF00C853.toInt(),
+    awakeOnFg = 0xFF001F0C.toInt(),
+    useMonospaceHeader = true,
+)
+
+private val CYBERPUNK_PALETTE = ThemePalette(
+    headerText = 0xFF00F0FF.toInt(),
+    cardSurface = 0xFF120B1E.toInt(),
+    cardStroke = 0xFF3F2260.toInt(),
+    sectionAccent = 0xFF00F0FF.toInt(),
+    badgeBg = 0xFF140D29.toInt(),
+    badgeStroke = 0xFF6E299E.toInt(),
+    labelMuted = 0xFFB39DDB.toInt(),
+    valuePrimary = 0xFFF5EEFF.toInt(),
+    statusPositive = 0xFF00F0FF.toInt(),
+    statusWarning = 0xFFFFE600.toInt(),
+    statusInactive = 0xFF9E8EB8.toInt(),
+    btnPrimaryBg = 0xFF9E0059.toInt(),
+    btnPrimaryFg = 0xFFFFE0F0.toInt(),
+    btnSecondaryBg = 0xFF211636.toInt(),
+    btnSecondaryFg = 0xFFEAE0FF.toInt(),
+    toggleOffBg = 0xFF0E091A.toInt(),
+    toggleOffStroke = 0xFF532B78.toInt(),
+    adbOnBg = 0xFFB8004C.toInt(),
+    adbOnFg = 0xFFFFFFFF.toInt(),
+    awakeOnBg = 0xFF00D2E0.toInt(),
+    awakeOnFg = 0xFF041B24.toInt(),
+    useMonospaceHeader = true,
+)
 
 internal val ANIMATION_SCALE_KEYS = listOf(
     Settings.Global.WINDOW_ANIMATION_SCALE,
@@ -49,6 +166,7 @@ internal data class DevFlagsSnapshot(
     val bluetoothOn: Boolean,
     val hasSecurePerm: Boolean,
     val showIpv4: Boolean,
+    val theme: AppTheme,
 ) {
     val animationsCustom: Boolean
         get() = animationsMixed || animScale != 1f
@@ -59,6 +177,7 @@ internal data class DevFlagsSnapshot(
 
 internal fun Context.readDevFlagsSnapshot(): DevFlagsSnapshot {
     val animScales = ANIMATION_SCALE_KEYS.map { Settings.Global.getFloat(contentResolver, it, 1f) }
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     return DevFlagsSnapshot(
         adbWifi = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1,
         adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1,
@@ -69,8 +188,8 @@ internal fun Context.readDevFlagsSnapshot(): DevFlagsSnapshot {
         bluetoothOn = Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0,
         hasSecurePerm =
             checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED,
-        showIpv4 = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_SHOW_IPV4, true),
+        showIpv4 = prefs.getBoolean(PREF_SHOW_IPV4, true),
+        theme = AppTheme.fromKey(prefs.getString(PREF_APP_THEME, null)),
     )
 }
 
@@ -79,6 +198,13 @@ internal fun Context.toggleShowIpv4(): Boolean {
     val now = !prefs.getBoolean(PREF_SHOW_IPV4, true)
     prefs.edit().putBoolean(PREF_SHOW_IPV4, now).apply()
     return now
+}
+
+internal fun Context.cycleAppTheme(): AppTheme {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val next = AppTheme.fromKey(prefs.getString(PREF_APP_THEME, null)).next()
+    prefs.edit().putString(PREF_APP_THEME, next.key).apply()
+    return next
 }
 
 internal fun nextAnimationScale(currentScale: Float): Float =

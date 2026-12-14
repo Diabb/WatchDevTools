@@ -106,4 +106,15 @@ class FormatUtilsTest {
         assertEquals(1f, nextAnimationScale(0f), 0f)
         assertEquals(0.5f, nextAnimationScale(2f), 0f)
     }
+
+    @Test
+    fun appTheme_cyclesAndFallsBackToDefault() {
+        assertEquals(AppTheme.DEFAULT, AppTheme.fromKey(null))
+        assertEquals(AppTheme.DEFAULT, AppTheme.fromKey("unknown"))
+        assertEquals(AppTheme.MATRIX, AppTheme.fromKey("matrix"))
+        assertEquals(AppTheme.CYBERPUNK, AppTheme.fromKey("cyberpunk"))
+        assertEquals(AppTheme.MATRIX, AppTheme.DEFAULT.next())
+        assertEquals(AppTheme.CYBERPUNK, AppTheme.MATRIX.next())
+        assertEquals(AppTheme.DEFAULT, AppTheme.CYBERPUNK.next())
+    }
 }

@@ -17,7 +17,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.database.ContentObserver
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -52,6 +54,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -62,23 +65,7 @@ import androidx.annotation.DrawableRes
 import androidx.wear.tiles.TileService
 import java.util.Locale
 
-private const val CARD_SURFACE = 0xFF1A1C1E.toInt()
-private const val CARD_STROKE = 0xFF2C2F33.toInt()
-private const val SECTION_ACCENT = 0xFFA8C7FA.toInt()
-private const val BADGE_BG = 0xFF152536.toInt()
-private const val BADGE_STROKE = 0xFF335C85.toInt()
-private const val LABEL_MUTED = 0xFF9AA0A6.toInt()
-private const val VALUE_PRIMARY = 0xFFF1F3F4.toInt()
-private const val STATUS_POSITIVE = 0xFF81C784.toInt()
-private const val STATUS_WARNING = 0xFFFFB74D.toInt()
-private const val STATUS_INACTIVE = 0xFF8E918F.toInt()
 private const val RIPPLE_COLOR = 0x33FFFFFF
-private const val BTN_PRIMARY_BG = 0xFF004A77.toInt()
-private const val BTN_PRIMARY_FG = 0xFFC2E7FF.toInt()
-private const val BTN_SECONDARY_BG = 0xFF282A2D.toInt()
-private const val BTN_SECONDARY_FG = 0xFFE3E3E3.toInt()
-private const val TOGGLE_OFF_BG = 0xFF141618.toInt()
-private const val TOGGLE_OFF_STROKE = 0xFF3C4043.toInt()
 
 /**
  * Main Wear OS app screen combining live 1-tap developer controls (`ADB Wi-Fi`,
@@ -87,11 +74,20 @@ private const val TOGGLE_OFF_STROKE = 0xFF3C4043.toInt()
  */
 class DeviceInfoActivity : Activity() {
 
+    private lateinit var rootFrame: FrameLayout
     private lateinit var scrollView: ScrollView
+    private lateinit var headerView: TextView
     private lateinit var subtitleView: TextView
     private lateinit var controlsContainer: LinearLayout
     private lateinit var contentContainer: LinearLayout
+    private lateinit var refreshButton: Button
+    private lateinit var aboutButton: Button
     private var currentCard: LinearLayout? = null
+    private var palette: ThemePalette = AppTheme.DEFAULT.palette()
+    private var easterEggOverlay: EasterEggOverlayView? = null
+    private var easterEggToast: Toast? = null
+    private var headerTapCount = 0
+    private var lastHeaderTapMs = 0L
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
@@ -180,29 +176,27 @@ class DeviceInfoActivity : Activity() {
             )
         }
 
-        val header = TextView(this).apply {
+        headerView = TextView(this).apply {
             text = getString(R.string.app_name)
-            setTextColor(Color.WHITE)
+            setTextColor(palette.headerText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(2), 0, dp(2))
+            isClickable = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
+            setOnClickListener { handleHeaderTap() }
         }
-        root.addView(header)
+        root.addView(headerView)
 
         subtitleView = TextView(this).apply {
-            setTextColor(SECTION_ACCENT)
+            setTextColor(palette.sectionAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(BADGE_BG)
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), BADGE_STROKE)
-            }
             setPadding(dp(10), dp(3), dp(10), dp(3))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -247,20 +241,27 @@ class DeviceInfoActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        actions.addView(
-            actionButton(getString(R.string.info_btn_refresh), BTN_PRIMARY_BG, BTN_PRIMARY_FG) {
-                refresh()
-            }
-        )
-        actions.addView(
-            actionButton(getString(R.string.info_btn_about), BTN_SECONDARY_BG, BTN_SECONDARY_FG) {
-                openSettings(Settings.ACTION_DEVICE_INFO_SETTINGS)
-            }
-        )
+        refreshButton = actionButton(getString(R.string.info_btn_refresh), palette.btnPrimaryBg, palette.btnPrimaryFg) {
+            refresh()
+        }
+        actions.addView(refreshButton)
+        aboutButton = actionButton(getString(R.string.info_btn_about), palette.btnSecondaryBg, palette.btnSecondaryFg) {
+            openSettings(Settings.ACTION_DEVICE_INFO_SETTINGS)
+        }
+        actions.addView(aboutButton)
         root.addView(actions)
 
         scrollView.addView(root)
-        setContentView(scrollView)
+        rootFrame = FrameLayout(this).apply {
+            addView(
+                scrollView,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        setContentView(rootFrame)
         scrollView.requestFocus()
     }
 
@@ -288,6 +289,10 @@ class DeviceInfoActivity : Activity() {
         isResumed = false
         pendingAdbWifiEnable = false
         lockdownArmed = false
+        headerTapCount = 0
+        easterEggToast?.cancel()
+        easterEggToast = null
+        clearEasterEggOverlay()
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.removeCallbacks(disarmLockdownRunnable)
@@ -324,6 +329,8 @@ class DeviceInfoActivity : Activity() {
         val onText = getString(R.string.status_on)
         val offText = getString(R.string.status_off)
         val flags = readDevFlagsSnapshot()
+        palette = flags.theme.palette()
+        applyChromeTheme()
         val animScaleLabel = if (flags.animationsMixed) {
             getString(R.string.info_animations_custom)
         } else {
@@ -353,11 +360,30 @@ class DeviceInfoActivity : Activity() {
         renderAdbCard(flags, onText, offText)
         renderBatteryCard(none)
         renderMemoryCard()
-        renderSystemCard(none)
+        renderSystemCard(none, flags.theme)
 
         if (!scrollToInfoPending && savedScrollY > 0) {
             scrollView.post { scrollView.scrollTo(0, savedScrollY) }
         }
+    }
+
+    private fun applyChromeTheme() {
+        headerView.setTextColor(palette.headerText)
+        headerView.typeface = if (palette.useMonospaceHeader) {
+            Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        } else {
+            Typeface.DEFAULT_BOLD
+        }
+        subtitleView.setTextColor(palette.sectionAccent)
+        subtitleView.background = GradientDrawable().apply {
+            setColor(palette.badgeBg)
+            cornerRadius = dp(12).toFloat()
+            setStroke(dp(1), palette.badgeStroke)
+        }
+        refreshButton.setTextColor(palette.btnPrimaryFg)
+        refreshButton.background = rippleBackground(palette.btnPrimaryBg, cornerRadiusDp = 24)
+        aboutButton.setTextColor(palette.btnSecondaryFg)
+        aboutButton.background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 24)
     }
 
     private fun renderQuickControls(
@@ -381,8 +407,8 @@ class DeviceInfoActivity : Activity() {
                 label = getString(R.string.chip_adb_wifi_short),
                 contentDesc = "${getString(R.string.chip_adb_wifi_title)}, ${if (flags.adbWifi) onText else offText}",
                 isActive = flags.adbWifi,
-                activeBgColor = COLOR_ADB_ON_BG,
-                activeFgColor = Color.WHITE,
+                activeBgColor = palette.adbOnBg,
+                activeFgColor = palette.adbOnFg,
                 endMarginDp = 6,
             ) {
                 toggleAdbWifi()
@@ -394,8 +420,8 @@ class DeviceInfoActivity : Activity() {
                 label = getString(R.string.btn_stay_awake_short),
                 contentDesc = "${getString(R.string.btn_stay_awake)}, ${if (flags.stayAwake) onText else offText}",
                 isActive = flags.stayAwake,
-                activeBgColor = COLOR_AWAKE_ON_BG,
-                activeFgColor = COLOR_AWAKE_ON_FG,
+                activeBgColor = palette.awakeOnBg,
+                activeFgColor = palette.awakeOnFg,
                 endMarginDp = 6,
             ) {
                 toggleStayAwake()
@@ -407,8 +433,8 @@ class DeviceInfoActivity : Activity() {
                 label = animScaleLabel,
                 contentDesc = "${getString(R.string.btn_animations)}, $animScaleLabel",
                 isActive = flags.animationsCustom,
-                activeBgColor = BTN_PRIMARY_BG,
-                activeFgColor = BTN_PRIMARY_FG,
+                activeBgColor = palette.btnPrimaryBg,
+                activeFgColor = palette.btnPrimaryFg,
                 endMarginDp = 0,
             ) {
                 cycleAnimations(flags.animScale)
@@ -429,7 +455,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_wifi,
                 contentDesc = getString(R.string.btn_wifi),
-                fgColor = if (flags.wifiOn) SECTION_ACCENT else LABEL_MUTED,
+                fgColor = if (flags.wifiOn) palette.sectionAccent else palette.labelMuted,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
         )
@@ -437,7 +463,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_bluetooth,
                 contentDesc = getString(R.string.btn_bluetooth),
-                fgColor = if (flags.bluetoothOn) SECTION_ACCENT else LABEL_MUTED,
+                fgColor = if (flags.bluetoothOn) palette.sectionAccent else palette.labelMuted,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
         )
@@ -445,7 +471,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_settings,
                 contentDesc = getString(R.string.btn_dev_options),
-                fgColor = BTN_SECONDARY_FG,
+                fgColor = palette.btnSecondaryFg,
                 endMarginDp = 0,
             ) { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
         )
@@ -485,13 +511,13 @@ class DeviceInfoActivity : Activity() {
             val isCaptivePortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
             val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val (internetText, internetColor) = when {
-                isCaptivePortal -> getString(R.string.info_internet_captive) to STATUS_WARNING
-                isValidated -> getString(R.string.info_internet_ok) to STATUS_POSITIVE
-                else -> getString(R.string.info_internet_no) to STATUS_WARNING
+                isCaptivePortal -> getString(R.string.info_internet_captive) to palette.statusWarning
+                isValidated -> getString(R.string.info_internet_ok) to palette.statusPositive
+                else -> getString(R.string.info_internet_no) to palette.statusWarning
             }
             addRow(getString(R.string.info_label_internet), internetText, valueColor = internetColor)
             if (hasVpn && transport != "VPN") {
-                addRow("VPN", onText, valueColor = STATUS_POSITIVE)
+                addRow("VPN", onText, valueColor = palette.statusPositive)
             }
         }
         if (isWifiConnected) {
@@ -501,10 +527,10 @@ class DeviceInfoActivity : Activity() {
                 getSystemService(LocationManager::class.java)?.isLocationEnabled != false
             when {
                 ssid != null -> addRow("SSID", ssid)
-                !hasFineLocation -> addRow("SSID", getString(R.string.info_ssid_grant_location), SECTION_ACCENT) {
+                !hasFineLocation -> addRow("SSID", getString(R.string.info_ssid_grant_location), palette.sectionAccent) {
                     requestLocationPermissionOrOpenAppSettings()
                 }
-                !locationEnabled -> addRow("SSID", getString(R.string.info_ssid_location_off), SECTION_ACCENT) {
+                !locationEnabled -> addRow("SSID", getString(R.string.info_ssid_location_off), palette.sectionAccent) {
                     openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
                 }
                 else -> addRow("SSID", none)
@@ -571,19 +597,19 @@ class DeviceInfoActivity : Activity() {
         addRow(
             getString(R.string.info_label_adb_usb),
             if (flags.adbUsb) onText else offText,
-            valueColor = if (flags.adbUsb) STATUS_WARNING else STATUS_INACTIVE,
+            valueColor = if (flags.adbUsb) palette.statusWarning else palette.statusInactive,
         ) {
             toggleAdbUsb()
         }
         addRow(
             "WRITE_SECURE",
             getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
-            valueColor = if (flags.hasSecurePerm) STATUS_POSITIVE else STATUS_WARNING,
+            valueColor = if (flags.hasSecurePerm) palette.statusPositive else palette.statusWarning,
         )
         addRow(
             getString(R.string.info_label_header_ip),
             if (flags.showIpv4) onText else offText,
-            valueColor = if (flags.showIpv4) STATUS_POSITIVE else STATUS_INACTIVE,
+            valueColor = if (flags.showIpv4) palette.statusPositive else palette.statusInactive,
         ) {
             toggleShowIpv4()
             requestTileUpdate()
@@ -597,7 +623,7 @@ class DeviceInfoActivity : Activity() {
         addRow(
             getString(R.string.info_label_lockdown),
             lockdownValue,
-            valueColor = if (flags.needsLockdown) STATUS_WARNING else STATUS_POSITIVE,
+            valueColor = if (flags.needsLockdown) palette.statusWarning else palette.statusPositive,
             onClick = if (flags.needsLockdown) ({ handleLockdownTap() }) else null,
         )
     }
@@ -610,9 +636,9 @@ class DeviceInfoActivity : Activity() {
         if (battery == null) return
 
         val levelColor = when {
-            battery.pct in 0..20 -> STATUS_WARNING
-            battery.isCharging -> STATUS_POSITIVE
-            else -> VALUE_PRIMARY
+            battery.pct in 0..20 -> palette.statusWarning
+            battery.isCharging -> palette.statusPositive
+            else -> palette.valuePrimary
         }
         addRow(
             getString(R.string.info_label_level),
@@ -627,13 +653,13 @@ class DeviceInfoActivity : Activity() {
         addRow(
             getString(R.string.info_label_status),
             statusText,
-            valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
+            valueColor = if (battery.isCharging) palette.statusPositive else palette.valuePrimary,
         )
         batteryHealthLabel(battery.health)?.let { (healthText, isGood) ->
             addRow(
                 getString(R.string.info_label_health),
                 healthText,
-                valueColor = if (isGood) STATUS_POSITIVE else STATUS_WARNING,
+                valueColor = if (isGood) palette.statusPositive else palette.statusWarning,
             )
         }
         addRow(
@@ -667,7 +693,7 @@ class DeviceInfoActivity : Activity() {
         addRow(getString(R.string.info_label_storage), String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb))
     }
 
-    private fun renderSystemCard(none: String) {
+    private fun renderSystemCard(none: String, theme: AppTheme) {
         startCard(getString(R.string.info_section_system))
         val dm = resources.displayMetrics
         val shape = getString(
@@ -692,6 +718,15 @@ class DeviceInfoActivity : Activity() {
             null
         }
         addRow(getString(R.string.info_label_version), versionName ?: none)
+        addRow(
+            getString(R.string.info_label_theme),
+            themeLabel(theme),
+            valueColor = palette.sectionAccent,
+        ) {
+            cycleAppTheme()
+            requestTileUpdate()
+            refresh()
+        }
         addRow(
             getString(R.string.info_label_display),
             "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
@@ -977,11 +1012,82 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
+    private fun themeLabel(theme: AppTheme): String = getString(
+        when (theme) {
+            AppTheme.DEFAULT -> R.string.theme_default
+            AppTheme.MATRIX -> R.string.theme_matrix
+            AppTheme.CYBERPUNK -> R.string.theme_cyberpunk
+        }
+    )
+
+    // Homage to Android Developer Options' 7-tap Build Number unlock: tapping the header
+    // 7 times cycles the theme and plays a brief one-shot visual burst when animations are on.
+    private fun handleHeaderTap() {
+        val now = SystemClock.elapsedRealtime()
+        headerTapCount = if (now - lastHeaderTapMs <= EASTER_EGG_WINDOW_MS) headerTapCount + 1 else 1
+        lastHeaderTapMs = now
+        val remaining = EASTER_EGG_TAPS - headerTapCount
+        when {
+            remaining in 1..2 -> {
+                headerView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showEasterEggToast(
+                    resources.getQuantityString(R.plurals.easter_egg_countdown, remaining, remaining),
+                )
+            }
+            remaining <= 0 -> {
+                headerTapCount = 0
+                headerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                val nextTheme = cycleAppTheme()
+                requestTileUpdate()
+                refresh()
+                val msgRes = when (nextTheme) {
+                    AppTheme.MATRIX -> R.string.easter_egg_matrix
+                    AppTheme.CYBERPUNK -> R.string.easter_egg_cyberpunk
+                    AppTheme.DEFAULT -> R.string.easter_egg_default
+                }
+                showEasterEggToast(getString(msgRes))
+                val animScale = Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                )
+                if (animScale > 0f && nextTheme != AppTheme.DEFAULT) {
+                    showEasterEggOverlay(nextTheme)
+                }
+            }
+        }
+    }
+
+    private fun showEasterEggToast(message: String) {
+        easterEggToast?.cancel()
+        easterEggToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
+    private fun showEasterEggOverlay(theme: AppTheme) {
+        clearEasterEggOverlay()
+        val overlay = EasterEggOverlayView(this, theme) { clearEasterEggOverlay() }
+        easterEggOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
+    private fun clearEasterEggOverlay() {
+        val current = easterEggOverlay ?: return
+        easterEggOverlay = null
+        current.stop()
+        rootFrame.removeView(current)
+    }
+
     private fun startCard(title: String) {
         val cardBg = GradientDrawable().apply {
-            setColor(CARD_SURFACE)
+            setColor(palette.cardSurface)
             cornerRadius = dp(18).toFloat()
-            setStroke(dp(1), CARD_STROKE)
+            setStroke(dp(1), palette.cardStroke)
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -996,7 +1102,7 @@ class DeviceInfoActivity : Activity() {
         }
         val header = TextView(this).apply {
             text = title.uppercase(Locale.getDefault())
-            setTextColor(SECTION_ACCENT)
+            setTextColor(palette.sectionAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             letterSpacing = 0.08f
             typeface = Typeface.DEFAULT_BOLD
@@ -1010,7 +1116,7 @@ class DeviceInfoActivity : Activity() {
     private fun addRow(
         label: String,
         value: String,
-        valueColor: Int = VALUE_PRIMARY,
+        valueColor: Int = palette.valuePrimary,
         monospace: Boolean = false,
         onClick: (() -> Unit)? = null,
     ) {
@@ -1018,7 +1124,7 @@ class DeviceInfoActivity : Activity() {
         val displayValue = if (onClick != null) "$value ›" else value
         val styled = SpannableStringBuilder(labelPart + displayValue).apply {
             setSpan(
-                ForegroundColorSpan(LABEL_MUTED),
+                ForegroundColorSpan(palette.labelMuted),
                 0,
                 labelPart.length,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -1082,9 +1188,9 @@ class DeviceInfoActivity : Activity() {
         endMarginDp: Int,
         onClick: () -> Unit,
     ): LinearLayout {
-        val bgColor = if (isActive) activeBgColor else TOGGLE_OFF_BG
-        val fgColor = if (isActive) activeFgColor else BTN_SECONDARY_FG
-        val strokeColor = if (isActive) null else TOGGLE_OFF_STROKE
+        val bgColor = if (isActive) activeBgColor else palette.toggleOffBg
+        val fgColor = if (isActive) activeFgColor else palette.btnSecondaryFg
+        val strokeColor = if (isActive) null else palette.toggleOffStroke
         val tile = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1173,7 +1279,7 @@ class DeviceInfoActivity : Activity() {
             imageTintList = ColorStateList.valueOf(fgColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = contentDesc
-            background = rippleBackground(BTN_SECONDARY_BG, cornerRadiusDp = 18)
+            background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginEnd = dp(endMarginDp)
@@ -1211,11 +1317,85 @@ class DeviceInfoActivity : Activity() {
             resources.displayMetrics
         ).toInt()
 
+    // One-shot non-interactive Canvas burst (1.4 s) allocated only on 7-tap Easter egg unlock
+    // and detached immediately on finish so idle CPU/RAM cost stays zero.
+    private class EasterEggOverlayView(
+        context: Context,
+        private val theme: AppTheme,
+        private val onFinished: () -> Unit,
+    ) : View(context) {
+        private val startMs = SystemClock.uptimeMillis()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                13f,
+                resources.displayMetrics,
+            )
+        }
+        private var stopped = false
+
+        fun stop() {
+            stopped = true
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (stopped) return
+            val elapsed = SystemClock.uptimeMillis() - startMs
+            if (elapsed >= EASTER_EGG_DURATION_MS) {
+                stopped = true
+                post(onFinished)
+                return
+            }
+            val progress = elapsed.toFloat() / EASTER_EGG_DURATION_MS
+            val alphaScale = if (progress > 0.7f) (1f - progress) / 0.3f else 1f
+            val w = width.toFloat()
+            val h = height.toFloat()
+
+            if (theme == AppTheme.MATRIX) {
+                val cols = 14
+                val colW = w / cols
+                val step = paint.textSize * 1.15f
+                for (c in 0 until cols) {
+                    val speed = 0.7f + (c * 37 % 10) * 0.08f
+                    val headY = ((elapsed * 0.42f * speed + c * 67f) % (h + step * 6)) - step * 2
+                    for (t in 0..5) {
+                        val y = headY - t * step
+                        if (y < -step || y > h + step) continue
+                        val glyphIdx = ((elapsed / 70L).toInt() + c * 7 + t * 13) and 0x1F
+                        val ch = MATRIX_GLYPHS[glyphIdx % MATRIX_GLYPHS.length].toString()
+                        paint.color = if (t == 0) 0xFFD7FFE2.toInt() else 0xFF00E676.toInt()
+                        paint.alpha = (((1f - t / 6f) * 210f) * alphaScale).toInt().coerceIn(0, 255)
+                        canvas.drawText(ch, c * colW + colW * 0.2f, y, paint)
+                    }
+                }
+            } else {
+                val tick = (elapsed / 60L).toInt()
+                val colors = intArrayOf(0xFF00F0FF.toInt(), 0xFFFF2A85.toInt(), 0xFFFFE600.toInt())
+                for (i in 0 until 8) {
+                    val seed = tick * 31 + i * 17
+                    val y = ((seed * 53) % height.coerceAtLeast(1)).toFloat()
+                    val barH = (4 + (seed % 10)).toFloat()
+                    val x = ((seed * 29) % (width / 2).coerceAtLeast(1)).toFloat()
+                    val barW = w * (0.35f + (seed % 5) * 0.12f)
+                    paint.color = colors[i % colors.size]
+                    paint.alpha = (165f * alphaScale).toInt().coerceIn(0, 255)
+                    canvas.drawRect(x, y, (x + barW).coerceAtMost(w), y + barH, paint)
+                }
+            }
+            postInvalidateOnAnimation()
+        }
+    }
+
     companion object {
         /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
         private const val LOCKDOWN_ARM_TIMEOUT_MS = 3_000L
+        private const val EASTER_EGG_TAPS = 7
+        private const val EASTER_EGG_WINDOW_MS = 2_500L
+        private const val EASTER_EGG_DURATION_MS = 1_400L
+        private const val MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソ7A9F"
     }
 }
