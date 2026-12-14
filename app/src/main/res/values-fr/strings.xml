@@ -44,9 +44,11 @@
     <string name="info_screen_rect">rect.</string>
     <string name="info_label_uptime">Activité</string>
     <string name="chip_adb_wifi_title">ADB Wi-Fi</string>
+    <string name="chip_adb_wifi_short">ADB</string>
     <string name="status_on">Actif</string>
     <string name="status_off">Inactif</string>
     <string name="btn_stay_awake">Écran actif</string>
+    <string name="btn_stay_awake_short">Écran</string>
     <string name="toast_stay_awake_on">Écran actif en charge : ON</string>
     <string name="toast_stay_awake_off">Écran actif en charge : OFF</string>
     <string name="btn_animations">Animations</string>
@@ -70,10 +72,12 @@
     <string name="info_plugged_usb">USB</string>
     <string name="info_plugged_wireless">Sans fil</string>
     <string name="info_plugged_dock">Socle</string>
+    <string name="info_label_adb_usb">ADB USB</string>
     <string name="toast_adb_usb_on">Débogage ADB activé</string>
     <string name="toast_adb_usb_off">Débogage ADB désactivé</string>
     <string name="info_label_lockdown">Verrouillage</string>
     <string name="info_lockdown_action">ADB off + 1x</string>
+    <string name="info_lockdown_confirm">Toucher pour confirmer</string>
     <string name="info_lockdown_safe">Sûr</string>
     <string name="toast_lockdown_done">Verrouillage : ADB off, animations 1x</string>
     <string name="info_label_charge">Charge</string>

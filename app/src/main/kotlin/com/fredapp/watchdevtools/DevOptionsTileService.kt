@@ -18,6 +18,7 @@ import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.DimensionBuilders.weight
 import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
+import androidx.wear.protolayout.ModifiersBuilders.Corner
 import androidx.wear.protolayout.TimelineBuilders.Timeline
 import androidx.wear.protolayout.layout.androidImageResource
 import androidx.wear.protolayout.layout.imageResource
@@ -27,12 +28,12 @@ import androidx.wear.protolayout.material3.ButtonDefaults.filledTonalButtonColor
 import androidx.wear.protolayout.material3.ButtonGroupDefaults.DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS
 import androidx.wear.protolayout.material3.MaterialScope
 import androidx.wear.protolayout.material3.Typography
-import androidx.wear.protolayout.material3.button
 import androidx.wear.protolayout.material3.buttonGroup
 import androidx.wear.protolayout.material3.icon
 import androidx.wear.protolayout.material3.iconButton
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
+import androidx.wear.protolayout.material3.textButton
 import androidx.wear.protolayout.material3.textEdgeButton
 import androidx.wear.protolayout.modifiers.LayoutModifier
 import androidx.wear.protolayout.modifiers.clickable
@@ -50,6 +51,7 @@ import kotlin.time.Duration.Companion.minutes
 
 private const val CLICK_ADB_WIFI = "adb_wifi"
 private const val CLICK_STAY_AWAKE = "stay_awake"
+private const val CLICK_ANIMATIONS = "animations"
 private const val CLICK_WIFI = "wifi"
 private const val CLICK_BLUETOOTH = "bt"
 private const val CLICK_DEV_OPTIONS = "dev"
@@ -59,9 +61,10 @@ private const val CLICK_REFRESH = "refresh"
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /**
- * Material 3 Wear OS tile offering 1-tap direct toggles (`ADB Wi-Fi` and `Stay awake`)
- * via [loadAction], quick-access icon buttons for Wi-Fi, Bluetooth, and Developer options,
- * and a bottom edge button to open [DeviceInfoActivity].
+ * Material 3 Wear OS tile mirroring [DeviceInfoActivity]'s 3×2 quick-controls grid:
+ * top row of 1-tap direct toggles (`ADB Wi-Fi`, `Stay awake`, `Animations`) via [loadAction],
+ * bottom row of Settings shortcuts (`Wi-Fi`, `Bluetooth`, `Developer options`), and a bottom
+ * edge button to open [DeviceInfoActivity].
  */
 class DevOptionsTileService : Material3TileService() {
 
@@ -76,9 +79,25 @@ class DevOptionsTileService : Material3TileService() {
                 toastOnRes = R.string.toast_stay_awake_on,
                 toastOffRes = R.string.toast_stay_awake_off,
             )
+            CLICK_ANIMATIONS -> {
+                val currentScale = Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                )
+                cycleAnimationScales(currentScale)
+            }
         }
 
         val flags = readDevFlagsSnapshot()
+        val onText = getString(R.string.status_on)
+        val offText = getString(R.string.status_off)
+        val animScaleShort = if (flags.animationsMixed) "~" else formatAnimScale(flags.animScale)
+        val animScaleDesc = if (flags.animationsMixed) {
+            getString(R.string.info_animations_custom)
+        } else {
+            formatAnimScale(flags.animScale)
+        }
         val batteryPct = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?.let { extractBatterySnapshot(it).pct }
             ?: -1
@@ -93,7 +112,9 @@ class DevOptionsTileService : Material3TileService() {
         val showingIpv4 = ipv4 != null
         val isLowBattery = batteryPct in 0 until LOW_BATTERY_THRESHOLD
 
-        val inactiveColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
+        val toggleOffColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
+        val shortcutOnColors = filledTonalButtonColors()
+        val shortcutOffColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurfaceVariant)
         val adbActiveColors = ButtonColors(
             containerColor = COLOR_ADB_ON_BG.argb,
             iconColor = WHITE.argb,
@@ -126,29 +147,19 @@ class DevOptionsTileService : Material3TileService() {
                     .setHeight(expand())
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                     .addContent(
-                        button(
-                            onClick = toggleOrDevOptionsClickable(CLICK_ADB_WIFI, flags.hasSecurePerm),
-                            labelContent = {
-                                text(getString(R.string.chip_adb_wifi_title).layoutString)
-                            },
-                            secondaryLabelContent = {
-                                text(
-                                    getString(
-                                        if (flags.adbWifi) R.string.status_on else R.string.status_off
-                                    ).layoutString
-                                )
-                            },
-                            iconContent = {
-                                icon(imageResource(androidImageResource(R.drawable.ic_adb)))
-                            },
-                            width = expand(),
-                            height = weight(1f),
-                            colors = if (flags.adbWifi) adbActiveColors else inactiveColors,
-                        )
-                    )
-                    .addContent(DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS)
-                    .addContent(
                         buttonGroup(width = expand(), height = weight(1f)) {
+                            buttonGroupItem {
+                                actionIconButton(
+                                    onClick = toggleOrDevOptionsClickable(
+                                        CLICK_ADB_WIFI,
+                                        flags.hasSecurePerm,
+                                    ),
+                                    iconRes = R.drawable.ic_adb,
+                                    contentDesc = "${getString(R.string.chip_adb_wifi_title)}, ${if (flags.adbWifi) onText else offText}",
+                                    colors = if (flags.adbWifi) adbActiveColors else toggleOffColors,
+                                    shape = if (flags.adbWifi) shapes.medium else shapes.full,
+                                )
+                            }
                             buttonGroupItem {
                                 actionIconButton(
                                     onClick = toggleOrDevOptionsClickable(
@@ -156,10 +167,36 @@ class DevOptionsTileService : Material3TileService() {
                                         flags.hasSecurePerm,
                                     ),
                                     iconRes = R.drawable.ic_awake,
-                                    contentDesc = getString(R.string.btn_stay_awake),
-                                    colors = if (flags.stayAwake) awakeActiveColors else inactiveColors,
+                                    contentDesc = "${getString(R.string.btn_stay_awake)}, ${if (flags.stayAwake) onText else offText}",
+                                    colors = if (flags.stayAwake) awakeActiveColors else toggleOffColors,
+                                    shape = if (flags.stayAwake) shapes.medium else shapes.full,
                                 )
                             }
+                            buttonGroupItem {
+                                textButton(
+                                    onClick = toggleOrDevOptionsClickable(
+                                        CLICK_ANIMATIONS,
+                                        flags.hasSecurePerm,
+                                    ),
+                                    labelContent = { text(animScaleShort.layoutString) },
+                                    modifier = LayoutModifier.contentDescription(
+                                        "${getString(R.string.btn_animations)}, $animScaleDesc",
+                                    ),
+                                    width = expand(),
+                                    height = expand(),
+                                    shape = if (flags.animationsCustom) shapes.medium else shapes.full,
+                                    colors = if (flags.animationsCustom) {
+                                        filledButtonColors()
+                                    } else {
+                                        toggleOffColors
+                                    },
+                                )
+                            }
+                        }
+                    )
+                    .addContent(DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS)
+                    .addContent(
+                        buttonGroup(width = expand(), height = weight(1f)) {
                             buttonGroupItem {
                                 actionIconButton(
                                     onClick = settingsClickable(
@@ -167,8 +204,8 @@ class DevOptionsTileService : Material3TileService() {
                                         Settings.ACTION_WIFI_SETTINGS,
                                     ),
                                     iconRes = R.drawable.ic_wifi,
-                                    contentDesc = getString(R.string.btn_wifi),
-                                    colors = if (flags.wifiOn) filledButtonColors() else inactiveColors,
+                                    contentDesc = "${getString(R.string.btn_wifi)}, ${if (flags.wifiOn) onText else offText}",
+                                    colors = if (flags.wifiOn) shortcutOnColors else shortcutOffColors,
                                 )
                             }
                             buttonGroupItem {
@@ -178,11 +215,11 @@ class DevOptionsTileService : Material3TileService() {
                                         Settings.ACTION_BLUETOOTH_SETTINGS,
                                     ),
                                     iconRes = R.drawable.ic_bluetooth,
-                                    contentDesc = getString(R.string.btn_bluetooth),
+                                    contentDesc = "${getString(R.string.btn_bluetooth)}, ${if (flags.bluetoothOn) onText else offText}",
                                     colors = if (flags.bluetoothOn) {
-                                        filledButtonColors()
+                                        shortcutOnColors
                                     } else {
-                                        inactiveColors
+                                        shortcutOffColors
                                     },
                                 )
                             }
@@ -194,7 +231,7 @@ class DevOptionsTileService : Material3TileService() {
                                     ),
                                     iconRes = R.drawable.ic_settings,
                                     contentDesc = getString(R.string.btn_dev_options),
-                                    colors = inactiveColors,
+                                    colors = toggleOffColors,
                                 )
                             }
                         }
@@ -234,12 +271,14 @@ class DevOptionsTileService : Material3TileService() {
         @DrawableRes iconRes: Int,
         contentDesc: String,
         colors: ButtonColors,
+        shape: Corner = shapes.full,
     ) = iconButton(
         onClick = onClick,
         iconContent = { icon(imageResource(androidImageResource(iconRes))) },
         modifier = LayoutModifier.contentDescription(contentDesc),
         width = expand(),
         height = expand(),
+        shape = shape,
         colors = colors,
     )
 

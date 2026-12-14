@@ -77,6 +77,8 @@ private const val BTN_PRIMARY_BG = 0xFF004A77.toInt()
 private const val BTN_PRIMARY_FG = 0xFFC2E7FF.toInt()
 private const val BTN_SECONDARY_BG = 0xFF282A2D.toInt()
 private const val BTN_SECONDARY_FG = 0xFFE3E3E3.toInt()
+private const val TOGGLE_OFF_BG = 0xFF141618.toInt()
+private const val TOGGLE_OFF_STROKE = 0xFF3C4043.toInt()
 
 /**
  * Main Wear OS app screen combining live 1-tap developer controls (`ADB Wi-Fi`,
@@ -102,11 +104,18 @@ class DeviceInfoActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var isResumed = false
     private var pendingAdbWifiEnable = false
+    private var lockdownArmed = false
     private var settingsObserverRegistered = false
 
     private val refreshRunnable = Runnable {
         if (!isResumed) return@Runnable
         refresh()
+    }
+
+    private val disarmLockdownRunnable = Runnable {
+        if (!lockdownArmed) return@Runnable
+        lockdownArmed = false
+        if (isResumed) refresh()
     }
 
     private var batteryReceiver: BroadcastReceiver? = null
@@ -278,8 +287,10 @@ class DeviceInfoActivity : Activity() {
         super.onPause()
         isResumed = false
         pendingAdbWifiEnable = false
+        lockdownArmed = false
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
+        mainHandler.removeCallbacks(disarmLockdownRunnable)
         unregisterSettingsObserver()
         unregisterBatteryReceiver()
         unregisterWifiCallback()
@@ -332,9 +343,14 @@ class DeviceInfoActivity : Activity() {
             subtitleView.visibility = View.GONE
         }
 
+        if (!flags.needsLockdown && lockdownArmed) {
+            lockdownArmed = false
+            mainHandler.removeCallbacks(disarmLockdownRunnable)
+        }
+
         renderQuickControls(flags, onText, offText, animScaleLabel)
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
-        renderAdbCard(flags, onText, offText, animScaleLabel)
+        renderAdbCard(flags, onText, offText)
         renderBatteryCard(none)
         renderMemoryCard()
         renderSystemCard(none)
@@ -350,54 +366,70 @@ class DeviceInfoActivity : Activity() {
         offText: String,
         animScaleLabel: String,
     ) {
-        controlsContainer.addView(
-            toggleChip(
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(4)
+            }
+        }
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_adb,
-                title = getString(R.string.chip_adb_wifi_title),
-                status = if (flags.adbWifi) onText else offText,
-                bgColor = if (flags.adbWifi) COLOR_ADB_ON_BG else BTN_SECONDARY_BG,
-                fgColor = if (flags.adbWifi) Color.WHITE else BTN_SECONDARY_FG,
+                label = getString(R.string.chip_adb_wifi_short),
+                contentDesc = "${getString(R.string.chip_adb_wifi_title)}, ${if (flags.adbWifi) onText else offText}",
+                isActive = flags.adbWifi,
+                activeBgColor = COLOR_ADB_ON_BG,
+                activeFgColor = Color.WHITE,
+                endMarginDp = 6,
             ) {
                 toggleAdbWifi()
             }
         )
-        controlsContainer.addView(
-            toggleChip(
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_awake,
-                title = getString(R.string.btn_stay_awake),
-                status = if (flags.stayAwake) onText else offText,
-                bgColor = if (flags.stayAwake) COLOR_AWAKE_ON_BG else BTN_SECONDARY_BG,
-                fgColor = if (flags.stayAwake) COLOR_AWAKE_ON_FG else BTN_SECONDARY_FG,
+                label = getString(R.string.btn_stay_awake_short),
+                contentDesc = "${getString(R.string.btn_stay_awake)}, ${if (flags.stayAwake) onText else offText}",
+                isActive = flags.stayAwake,
+                activeBgColor = COLOR_AWAKE_ON_BG,
+                activeFgColor = COLOR_AWAKE_ON_FG,
+                endMarginDp = 6,
             ) {
                 toggleStayAwake()
             }
         )
-        controlsContainer.addView(
-            toggleChip(
+        toggleRow.addView(
+            toggleTileButton(
                 iconRes = R.drawable.ic_animations,
-                title = getString(R.string.btn_animations),
-                status = animScaleLabel,
-                bgColor = if (flags.animationsCustom) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (flags.animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                label = animScaleLabel,
+                contentDesc = "${getString(R.string.btn_animations)}, $animScaleLabel",
+                isActive = flags.animationsCustom,
+                activeBgColor = BTN_PRIMARY_BG,
+                activeFgColor = BTN_PRIMARY_FG,
+                endMarginDp = 0,
             ) {
                 cycleAnimations(flags.animScale)
             }
         )
+        controlsContainer.addView(toggleRow)
+
         val shortcutRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(8)
+                topMargin = dp(6)
             }
         }
         shortcutRow.addView(
             shortcutIconButton(
                 iconRes = R.drawable.ic_wifi,
                 contentDesc = getString(R.string.btn_wifi),
-                bgColor = if (flags.wifiOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (flags.wifiOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                fgColor = if (flags.wifiOn) SECTION_ACCENT else LABEL_MUTED,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
         )
@@ -405,8 +437,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_bluetooth,
                 contentDesc = getString(R.string.btn_bluetooth),
-                bgColor = if (flags.bluetoothOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (flags.bluetoothOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                fgColor = if (flags.bluetoothOn) SECTION_ACCENT else LABEL_MUTED,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
         )
@@ -414,7 +445,6 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_settings,
                 contentDesc = getString(R.string.btn_dev_options),
-                bgColor = BTN_SECONDARY_BG,
                 fgColor = BTN_SECONDARY_FG,
                 endMarginDp = 0,
             ) { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
@@ -536,31 +566,15 @@ class DeviceInfoActivity : Activity() {
         flags: DevFlagsSnapshot,
         onText: String,
         offText: String,
-        animScaleLabel: String,
     ) {
         startCard(getString(R.string.info_section_adb))
         addRow(
-            getString(R.string.chip_adb_wifi_title),
-            if (flags.adbWifi) onText else offText,
-            valueColor = if (flags.adbWifi) STATUS_WARNING else STATUS_INACTIVE,
-        )
-        addRow(
-            getString(R.string.info_section_adb),
+            getString(R.string.info_label_adb_usb),
             if (flags.adbUsb) onText else offText,
-            valueColor = if (flags.adbUsb) STATUS_POSITIVE else STATUS_INACTIVE,
+            valueColor = if (flags.adbUsb) STATUS_WARNING else STATUS_INACTIVE,
         ) {
             toggleAdbUsb()
         }
-        addRow(
-            getString(R.string.btn_stay_awake),
-            if (flags.stayAwake) onText else offText,
-            valueColor = if (flags.stayAwake) STATUS_POSITIVE else STATUS_INACTIVE,
-        )
-        addRow(
-            getString(R.string.btn_animations),
-            animScaleLabel,
-            valueColor = if (flags.animationsCustom) SECTION_ACCENT else VALUE_PRIMARY,
-        )
         addRow(
             "WRITE_SECURE",
             getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
@@ -575,11 +589,16 @@ class DeviceInfoActivity : Activity() {
             requestTileUpdate()
             refresh()
         }
+        val lockdownValue = when {
+            !flags.needsLockdown -> getString(R.string.info_lockdown_safe)
+            lockdownArmed -> getString(R.string.info_lockdown_confirm)
+            else -> getString(R.string.info_lockdown_action)
+        }
         addRow(
             getString(R.string.info_label_lockdown),
-            getString(if (flags.needsLockdown) R.string.info_lockdown_action else R.string.info_lockdown_safe),
+            lockdownValue,
             valueColor = if (flags.needsLockdown) STATUS_WARNING else STATUS_POSITIVE,
-            onClick = if (flags.needsLockdown) ({ lockdown() }) else null,
+            onClick = if (flags.needsLockdown) ({ handleLockdownTap() }) else null,
         )
     }
 
@@ -875,7 +894,22 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
+    // Require a second tap within 3 s before killing active ADB transports so an accidental
+    // scroll-tap cannot sever a debugging session.
+    private fun handleLockdownTap() {
+        if (!lockdownArmed) {
+            lockdownArmed = true
+            mainHandler.removeCallbacks(disarmLockdownRunnable)
+            mainHandler.postDelayed(disarmLockdownRunnable, LOCKDOWN_ARM_TIMEOUT_MS)
+            refresh()
+            return
+        }
+        lockdown()
+    }
+
     private fun lockdown() {
+        lockdownArmed = false
+        mainHandler.removeCallbacks(disarmLockdownRunnable)
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         pendingAdbWifiEnable = false
         if (applyLockdown()) {
@@ -963,7 +997,7 @@ class DeviceInfoActivity : Activity() {
         val header = TextView(this).apply {
             text = title.uppercase(Locale.getDefault())
             setTextColor(SECTION_ACCENT)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             letterSpacing = 0.08f
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(5))
@@ -1010,7 +1044,9 @@ class DeviceInfoActivity : Activity() {
             setLineSpacing(dp(1).toFloat(), 1f)
             if (onClick != null) {
                 background = rippleBackground(Color.TRANSPARENT, cornerRadiusDp = 8)
-                setPadding(0, dp(4), dp(4), dp(4))
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(36)
+                setPadding(0, dp(6), dp(4), dp(6))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -1036,71 +1072,66 @@ class DeviceInfoActivity : Activity() {
         (currentCard ?: contentContainer).addView(tv)
     }
 
-    private fun toggleChip(
+    private fun toggleTileButton(
         @DrawableRes iconRes: Int,
-        title: String,
-        status: String,
-        bgColor: Int,
-        fgColor: Int,
+        label: String,
+        contentDesc: String,
+        isActive: Boolean,
+        activeBgColor: Int,
+        activeFgColor: Int,
+        endMarginDp: Int,
         onClick: () -> Unit,
     ): LinearLayout {
-        val secondaryFg = (fgColor and 0x00FFFFFF) or 0xCC000000.toInt()
-        val chip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = rippleBackground(bgColor, cornerRadiusDp = 26)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+        val bgColor = if (isActive) activeBgColor else TOGGLE_OFF_BG
+        val fgColor = if (isActive) activeFgColor else BTN_SECONDARY_FG
+        val strokeColor = if (isActive) null else TOGGLE_OFF_STROKE
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rippleBackground(bgColor, cornerRadiusDp = 18, strokeColor = strokeColor)
+            setPadding(dp(2), dp(8), dp(2), dp(8))
             minimumHeight = dp(52)
             isClickable = true
             isFocusable = true
-            contentDescription = "$title, $status"
+            contentDescription = contentDesc
             layoutParams = LinearLayout.LayoutParams(
+                0,
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
             ).apply {
-                topMargin = dp(6)
+                marginEnd = dp(endMarginDp)
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onClick()
             }
         }
-
-        val iconView = ImageView(this).apply {
-            setImageResource(iconRes)
-            imageTintList = ColorStateList.valueOf(fgColor)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
-                marginEnd = dp(10)
+        tile.addView(
+            ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(fgColor)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             }
-        }
-        chip.addView(iconView)
-
-        val textColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        textColumn.addView(
+        )
+        tile.addView(
             TextView(this).apply {
-                text = title
+                text = label
                 setTextColor(fgColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-        )
-        textColumn.addView(
-            TextView(this).apply {
-                text = status
-                setTextColor(secondaryFg)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(2)
+                }
             }
         )
-        chip.addView(textColumn)
-        return chip
+        return tile
     }
 
     private fun actionButton(
@@ -1124,13 +1155,15 @@ class DeviceInfoActivity : Activity() {
             ).apply {
                 topMargin = dp(6)
             }
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
         }
 
     private fun shortcutIconButton(
         @DrawableRes iconRes: Int,
         contentDesc: String,
-        bgColor: Int,
         fgColor: Int,
         endMarginDp: Int,
         onClick: () -> Unit,
@@ -1140,19 +1173,29 @@ class DeviceInfoActivity : Activity() {
             imageTintList = ColorStateList.valueOf(fgColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = contentDesc
-            background = rippleBackground(bgColor, cornerRadiusDp = 22)
+            background = rippleBackground(BTN_SECONDARY_BG, cornerRadiusDp = 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginEnd = dp(endMarginDp)
             }
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
         }
 
-    private fun rippleBackground(bgColor: Int, cornerRadiusDp: Int): RippleDrawable {
+    private fun rippleBackground(
+        bgColor: Int,
+        cornerRadiusDp: Int,
+        strokeColor: Int? = null,
+    ): RippleDrawable {
         val radius = dp(cornerRadiusDp).toFloat()
         val content = GradientDrawable().apply {
             setColor(bgColor)
             cornerRadius = radius
+            if (strokeColor != null) {
+                setStroke(dp(1), strokeColor)
+            }
         }
         val mask = GradientDrawable().apply {
             setColor(Color.WHITE)
@@ -1173,5 +1216,6 @@ class DeviceInfoActivity : Activity() {
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
+        private const val LOCKDOWN_ARM_TIMEOUT_MS = 3_000L
     }
 }
