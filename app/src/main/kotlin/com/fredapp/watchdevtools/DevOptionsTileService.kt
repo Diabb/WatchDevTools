@@ -4,15 +4,9 @@
 
 package com.fredapp.watchdevtools
 
-import android.Manifest
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -50,20 +44,9 @@ import androidx.wear.tiles.Material3TileService
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.tile
-import java.net.Inet4Address
-import java.net.NetworkInterface
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.minutes
-
-internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
-internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
-internal const val PREFS_NAME = "watchdevtools_prefs"
-internal const val PREF_SHOW_IPV4 = "show_ipv4"
-internal const val STAY_AWAKE_PLUGGED_ALL =
-    BatteryManager.BATTERY_PLUGGED_AC or
-        BatteryManager.BATTERY_PLUGGED_USB or
-        BatteryManager.BATTERY_PLUGGED_WIRELESS
 
 private const val CLICK_ADB_WIFI = "adb_wifi"
 private const val CLICK_STAY_AWAKE = "stay_awake"
@@ -73,9 +56,6 @@ private const val CLICK_DEV_OPTIONS = "dev"
 private const val CLICK_INFO = "info"
 private const val CLICK_REFRESH = "refresh"
 
-private const val ADB_ON_BG = 0xFFB34700.toInt()
-private const val AWAKE_ON_BG = 0xFF1B5E20.toInt()
-private const val AWAKE_ON_FG = 0xFFC8E6C9.toInt()
 private const val WHITE = 0xFFFFFFFF.toInt()
 
 /**
@@ -98,27 +78,16 @@ class DevOptionsTileService : Material3TileService() {
             )
         }
 
-        val hasSecurePerm =
-            checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) ==
-                PackageManager.PERMISSION_GRANTED
-        val isAdbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
-        val isStayAwakeOn =
-            Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
-        val isWifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
-        val isBluetoothOn =
-            Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
-
-        val showIpv4 = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_SHOW_IPV4, true)
+        val flags = readDevFlagsSnapshot()
         val batteryPct = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             ?.let { extractBatterySnapshot(it).pct }
             ?: -1
-        val ipv4 = if (isAdbWifiOn && showIpv4) localWifiIpv4() else null
+        val ipv4 = if (flags.adbWifi && flags.showIpv4) localWifiIpv4() else null
         val headerText = formatTileHeader(
             appName = getString(R.string.app_name),
             ipv4 = ipv4,
-            showIpv4 = showIpv4,
-            isAdbWifiOn = isAdbWifiOn,
+            showIpv4 = flags.showIpv4,
+            isAdbWifiOn = flags.adbWifi,
             batteryPct = batteryPct,
         )
         val showingIpv4 = ipv4 != null
@@ -126,16 +95,16 @@ class DevOptionsTileService : Material3TileService() {
 
         val inactiveColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
         val adbActiveColors = ButtonColors(
-            containerColor = ADB_ON_BG.argb,
+            containerColor = COLOR_ADB_ON_BG.argb,
             iconColor = WHITE.argb,
             labelColor = WHITE.argb,
             secondaryLabelColor = WHITE.argb,
         )
         val awakeActiveColors = ButtonColors(
-            containerColor = AWAKE_ON_BG.argb,
-            iconColor = AWAKE_ON_FG.argb,
-            labelColor = AWAKE_ON_FG.argb,
-            secondaryLabelColor = AWAKE_ON_FG.argb,
+            containerColor = COLOR_AWAKE_ON_BG.argb,
+            iconColor = COLOR_AWAKE_ON_FG.argb,
+            labelColor = COLOR_AWAKE_ON_FG.argb,
+            secondaryLabelColor = COLOR_AWAKE_ON_FG.argb,
         )
 
         val layout = primaryLayout(
@@ -146,7 +115,7 @@ class DevOptionsTileService : Material3TileService() {
                     color = when {
                         showingIpv4 -> colorScheme.primary
                         isLowBattery -> colorScheme.error
-                        isAdbWifiOn -> colorScheme.primary
+                        flags.adbWifi -> colorScheme.primary
                         else -> colorScheme.onSurfaceVariant
                     },
                 )
@@ -158,14 +127,14 @@ class DevOptionsTileService : Material3TileService() {
                     .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
                     .addContent(
                         button(
-                            onClick = toggleOrDevOptionsClickable(CLICK_ADB_WIFI, hasSecurePerm),
+                            onClick = toggleOrDevOptionsClickable(CLICK_ADB_WIFI, flags.hasSecurePerm),
                             labelContent = {
                                 text(getString(R.string.chip_adb_wifi_title).layoutString)
                             },
                             secondaryLabelContent = {
                                 text(
                                     getString(
-                                        if (isAdbWifiOn) R.string.status_on else R.string.status_off
+                                        if (flags.adbWifi) R.string.status_on else R.string.status_off
                                     ).layoutString
                                 )
                             },
@@ -174,7 +143,7 @@ class DevOptionsTileService : Material3TileService() {
                             },
                             width = expand(),
                             height = weight(1f),
-                            colors = if (isAdbWifiOn) adbActiveColors else inactiveColors,
+                            colors = if (flags.adbWifi) adbActiveColors else inactiveColors,
                         )
                     )
                     .addContent(DEFAULT_SPACER_BETWEEN_BUTTON_GROUPS)
@@ -184,11 +153,11 @@ class DevOptionsTileService : Material3TileService() {
                                 actionIconButton(
                                     onClick = toggleOrDevOptionsClickable(
                                         CLICK_STAY_AWAKE,
-                                        hasSecurePerm,
+                                        flags.hasSecurePerm,
                                     ),
                                     iconRes = R.drawable.ic_awake,
                                     contentDesc = getString(R.string.btn_stay_awake),
-                                    colors = if (isStayAwakeOn) awakeActiveColors else inactiveColors,
+                                    colors = if (flags.stayAwake) awakeActiveColors else inactiveColors,
                                 )
                             }
                             buttonGroupItem {
@@ -199,7 +168,7 @@ class DevOptionsTileService : Material3TileService() {
                                     ),
                                     iconRes = R.drawable.ic_wifi,
                                     contentDesc = getString(R.string.btn_wifi),
-                                    colors = if (isWifiOn) filledButtonColors() else inactiveColors,
+                                    colors = if (flags.wifiOn) filledButtonColors() else inactiveColors,
                                 )
                             }
                             buttonGroupItem {
@@ -210,7 +179,7 @@ class DevOptionsTileService : Material3TileService() {
                                     ),
                                     iconRes = R.drawable.ic_bluetooth,
                                     contentDesc = getString(R.string.btn_bluetooth),
-                                    colors = if (isBluetoothOn) {
+                                    colors = if (flags.bluetoothOn) {
                                         filledButtonColors()
                                     } else {
                                         inactiveColors
@@ -345,63 +314,5 @@ class DevOptionsTileService : Material3TileService() {
                 extras,
             ),
         )
-    }
-
-    private fun localWifiIpv4(): String? {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val activeNetwork = cm?.activeNetwork
-        if (cm?.getNetworkCapabilities(activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-            val activeIpv4 = cm.getLinkProperties(activeNetwork)
-                ?.linkAddresses
-                ?.map { it.address }
-                ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
-                ?.hostAddress
-            if (activeIpv4 != null) return activeIpv4
-        }
-
-        return try {
-            var fallbackSiteLocal: String? = null
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                val iface = interfaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
-                val addrs = iface.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        if (iface.name.startsWith("wlan")) return ip
-                        if (addr.isSiteLocalAddress && fallbackSiteLocal == null) {
-                            fallbackSiteLocal = ip
-                        }
-                    }
-                }
-            }
-            fallbackSiteLocal
-        } catch (_: Exception) {
-            null
-        }
-    }
-}
-
-internal fun Context.toggleSecureGlobalSetting(
-    key: String,
-    onValue: Int,
-    toastOnRes: Int,
-    toastOffRes: Int,
-): Boolean {
-    val current = Settings.Global.getInt(contentResolver, key, 0)
-    val next = if (current != 0) 0 else onValue
-    return try {
-        Settings.Global.putInt(contentResolver, key, next)
-        Toast.makeText(
-            this,
-            if (next != 0) toastOnRes else toastOffRes,
-            Toast.LENGTH_SHORT,
-        ).show()
-        true
-    } catch (_: SecurityException) {
-        Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
-        false
     }
 }

@@ -60,9 +60,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.wear.tiles.TileService
-import java.net.Inet4Address
-import java.net.Inet6Address
-import java.net.NetworkInterface
 import java.util.Locale
 
 private const val CARD_SURFACE = 0xFF1A1C1E.toInt()
@@ -80,13 +77,10 @@ private const val BTN_PRIMARY_BG = 0xFF004A77.toInt()
 private const val BTN_PRIMARY_FG = 0xFFC2E7FF.toInt()
 private const val BTN_SECONDARY_BG = 0xFF282A2D.toInt()
 private const val BTN_SECONDARY_FG = 0xFFE3E3E3.toInt()
-private const val BTN_ADB_ON_BG = 0xFFB34700.toInt()
-private const val BTN_AWAKE_ON_BG = 0xFF1B5E20.toInt()
-private const val BTN_AWAKE_ON_FG = 0xFFC8E6C9.toInt()
 
 /**
  * Main Wear OS app screen combining live 1-tap developer controls (`ADB Wi-Fi`,
- * `Stay awake`, Wi-Fi/Bluetooth/Developer options shortcuts) with scrollable
+ * `Stay awake`, `Animations`, Wi-Fi/Bluetooth/Developer options shortcuts) with scrollable
  * AMOLED technical diagnostic cards (network, ADB flags, battery, memory, system).
  */
 class DeviceInfoActivity : Activity() {
@@ -130,7 +124,7 @@ class DeviceInfoActivity : Activity() {
         if (isResumed) {
             refresh()
         }
-        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+        requestTileUpdate()
     }
 
     // AdbDebuggingManager updates adb_wifi_enabled asynchronously (e.g. resetting it to 0
@@ -293,7 +287,7 @@ class DeviceInfoActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+        requestTileUpdate()
     }
 
     override fun onRequestPermissionsResult(
@@ -318,24 +312,12 @@ class DeviceInfoActivity : Activity() {
         val none = getString(R.string.info_none)
         val onText = getString(R.string.status_on)
         val offText = getString(R.string.status_off)
-
-        val adbWifi = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
-        val adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
-        val stayAwake =
-            Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
-        val animScales = ANIMATION_SCALE_KEYS.map { Settings.Global.getFloat(contentResolver, it, 1f) }
-        val animationsMixed = animScales.distinct().size > 1
-        val animScale = animScales.first()
-        val animScaleLabel = if (animationsMixed) {
+        val flags = readDevFlagsSnapshot()
+        val animScaleLabel = if (flags.animationsMixed) {
             getString(R.string.info_animations_custom)
         } else {
-            formatAnimScale(animScale)
+            formatAnimScale(flags.animScale)
         }
-        val animationsCustom = animationsMixed || animScale != 1f
-        val wifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
-        val btOn = Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
-        val hasSecurePerm =
-            checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
 
         val cm = getSystemService(ConnectivityManager::class.java)
         val activeNetwork = cm?.activeNetwork
@@ -343,22 +325,38 @@ class DeviceInfoActivity : Activity() {
         val linkProps = cm?.getLinkProperties(activeNetwork)
         val netAddrs = collectNetworkAddresses(linkProps)
 
-        val showIpv4 = prefs().getBoolean(PREF_SHOW_IPV4, true)
-        if (adbWifi && showIpv4 && netAddrs.ipv4 != null) {
+        if (flags.adbWifi && flags.showIpv4 && netAddrs.ipv4 != null) {
             subtitleView.text = netAddrs.ipv4
             subtitleView.visibility = View.VISIBLE
         } else {
             subtitleView.visibility = View.GONE
         }
 
-        // Quick controls
+        renderQuickControls(flags, onText, offText, animScaleLabel)
+        renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
+        renderAdbCard(flags, onText, offText, animScaleLabel)
+        renderBatteryCard(none)
+        renderMemoryCard()
+        renderSystemCard(none)
+
+        if (!scrollToInfoPending && savedScrollY > 0) {
+            scrollView.post { scrollView.scrollTo(0, savedScrollY) }
+        }
+    }
+
+    private fun renderQuickControls(
+        flags: DevFlagsSnapshot,
+        onText: String,
+        offText: String,
+        animScaleLabel: String,
+    ) {
         controlsContainer.addView(
             toggleChip(
                 iconRes = R.drawable.ic_adb,
                 title = getString(R.string.chip_adb_wifi_title),
-                status = if (adbWifi) onText else offText,
-                bgColor = if (adbWifi) BTN_ADB_ON_BG else BTN_SECONDARY_BG,
-                fgColor = if (adbWifi) Color.WHITE else BTN_SECONDARY_FG,
+                status = if (flags.adbWifi) onText else offText,
+                bgColor = if (flags.adbWifi) COLOR_ADB_ON_BG else BTN_SECONDARY_BG,
+                fgColor = if (flags.adbWifi) Color.WHITE else BTN_SECONDARY_FG,
             ) {
                 toggleAdbWifi()
             }
@@ -367,9 +365,9 @@ class DeviceInfoActivity : Activity() {
             toggleChip(
                 iconRes = R.drawable.ic_awake,
                 title = getString(R.string.btn_stay_awake),
-                status = if (stayAwake) onText else offText,
-                bgColor = if (stayAwake) BTN_AWAKE_ON_BG else BTN_SECONDARY_BG,
-                fgColor = if (stayAwake) BTN_AWAKE_ON_FG else BTN_SECONDARY_FG,
+                status = if (flags.stayAwake) onText else offText,
+                bgColor = if (flags.stayAwake) COLOR_AWAKE_ON_BG else BTN_SECONDARY_BG,
+                fgColor = if (flags.stayAwake) COLOR_AWAKE_ON_FG else BTN_SECONDARY_FG,
             ) {
                 toggleStayAwake()
             }
@@ -379,10 +377,10 @@ class DeviceInfoActivity : Activity() {
                 iconRes = R.drawable.ic_animations,
                 title = getString(R.string.btn_animations),
                 status = animScaleLabel,
-                bgColor = if (animationsCustom) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                bgColor = if (flags.animationsCustom) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
+                fgColor = if (flags.animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
             ) {
-                cycleAnimations(animScale)
+                cycleAnimations(flags.animScale)
             }
         )
         val shortcutRow = LinearLayout(this).apply {
@@ -398,8 +396,8 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_wifi,
                 contentDesc = getString(R.string.btn_wifi),
-                bgColor = if (wifiOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (wifiOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                bgColor = if (flags.wifiOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
+                fgColor = if (flags.wifiOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
         )
@@ -407,8 +405,8 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_bluetooth,
                 contentDesc = getString(R.string.btn_bluetooth),
-                bgColor = if (btOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (btOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                bgColor = if (flags.bluetoothOn) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
+                fgColor = if (flags.bluetoothOn) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
         )
@@ -422,8 +420,17 @@ class DeviceInfoActivity : Activity() {
             ) { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
         )
         controlsContainer.addView(shortcutRow)
+    }
 
-        // Network card
+    private fun renderNetworkCard(
+        cm: ConnectivityManager?,
+        caps: NetworkCapabilities?,
+        linkProps: LinkProperties?,
+        netAddrs: NetworkAddresses,
+        none: String,
+        onText: String,
+        offText: String,
+    ) {
         startCard(getString(R.string.info_section_network))
         val hasVpn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         val transport = when {
@@ -498,15 +505,7 @@ class DeviceInfoActivity : Activity() {
                 monospace = privateDnsHost != null,
             )
         }
-        val proxy = cm?.defaultProxy
-        val proxyDisplay = when {
-            proxy == null -> null
-            proxy.pacFileUrl != Uri.EMPTY -> proxy.pacFileUrl.toString()
-            !proxy.host.isNullOrEmpty() ->
-                if (proxy.port > 0) "${proxy.host}:${proxy.port}" else proxy.host
-            else -> null
-        }
-        if (proxyDisplay != null) {
+        formatProxy(cm?.defaultProxy)?.let { proxyDisplay ->
             addRow("Proxy", proxyDisplay, monospace = true)
         }
 
@@ -531,103 +530,109 @@ class DeviceInfoActivity : Activity() {
             }
         }
         addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden), monospace = netAddrs.mac != null)
+    }
 
-        // ADB & Dev flags card
+    private fun renderAdbCard(
+        flags: DevFlagsSnapshot,
+        onText: String,
+        offText: String,
+        animScaleLabel: String,
+    ) {
         startCard(getString(R.string.info_section_adb))
         addRow(
             getString(R.string.chip_adb_wifi_title),
-            if (adbWifi) onText else offText,
-            valueColor = if (adbWifi) STATUS_WARNING else STATUS_INACTIVE,
+            if (flags.adbWifi) onText else offText,
+            valueColor = if (flags.adbWifi) STATUS_WARNING else STATUS_INACTIVE,
         )
         addRow(
             getString(R.string.info_section_adb),
-            if (adbUsb) onText else offText,
-            valueColor = if (adbUsb) STATUS_POSITIVE else STATUS_INACTIVE,
+            if (flags.adbUsb) onText else offText,
+            valueColor = if (flags.adbUsb) STATUS_POSITIVE else STATUS_INACTIVE,
         ) {
             toggleAdbUsb()
         }
         addRow(
             getString(R.string.btn_stay_awake),
-            if (stayAwake) onText else offText,
-            valueColor = if (stayAwake) STATUS_POSITIVE else STATUS_INACTIVE,
+            if (flags.stayAwake) onText else offText,
+            valueColor = if (flags.stayAwake) STATUS_POSITIVE else STATUS_INACTIVE,
         )
         addRow(
             getString(R.string.btn_animations),
             animScaleLabel,
-            valueColor = if (animationsCustom) SECTION_ACCENT else VALUE_PRIMARY,
+            valueColor = if (flags.animationsCustom) SECTION_ACCENT else VALUE_PRIMARY,
         )
         addRow(
             "WRITE_SECURE",
-            getString(if (hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
-            valueColor = if (hasSecurePerm) STATUS_POSITIVE else STATUS_WARNING,
+            getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
+            valueColor = if (flags.hasSecurePerm) STATUS_POSITIVE else STATUS_WARNING,
         )
         addRow(
             getString(R.string.info_label_header_ip),
-            if (showIpv4) onText else offText,
-            valueColor = if (showIpv4) STATUS_POSITIVE else STATUS_INACTIVE,
+            if (flags.showIpv4) onText else offText,
+            valueColor = if (flags.showIpv4) STATUS_POSITIVE else STATUS_INACTIVE,
         ) {
-            val now = !prefs().getBoolean(PREF_SHOW_IPV4, true)
-            prefs().edit().putBoolean(PREF_SHOW_IPV4, now).apply()
-            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            toggleShowIpv4()
+            requestTileUpdate()
             refresh()
         }
-        val needsLockdown = adbWifi || adbUsb || animationsCustom
         addRow(
             getString(R.string.info_label_lockdown),
-            getString(if (needsLockdown) R.string.info_lockdown_action else R.string.info_lockdown_safe),
-            valueColor = if (needsLockdown) STATUS_WARNING else STATUS_POSITIVE,
-            onClick = if (needsLockdown) ({ lockdown() }) else null,
+            getString(if (flags.needsLockdown) R.string.info_lockdown_action else R.string.info_lockdown_safe),
+            valueColor = if (flags.needsLockdown) STATUS_WARNING else STATUS_POSITIVE,
+            onClick = if (flags.needsLockdown) ({ lockdown() }) else null,
         )
+    }
 
-        // Battery card
+    private fun renderBatteryCard(none: String) {
         startCard(getString(R.string.info_section_battery))
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val battery = batIntent?.let { extractBatterySnapshot(it) }
         displayedBattery = battery
-        if (battery != null) {
-            val levelColor = when {
-                battery.pct in 0..20 -> STATUS_WARNING
-                battery.isCharging -> STATUS_POSITIVE
-                else -> VALUE_PRIMARY
-            }
-            addRow(
-                getString(R.string.info_label_level),
-                if (battery.pct >= 0) "${battery.pct}%" else none,
-                valueColor = levelColor,
-            )
-            val pluggedLabel = if (battery.isCharging) pluggedSourceLabel(battery.plugged) else null
-            val statusBase = getString(
-                if (battery.isCharging) R.string.info_charging else R.string.info_discharging
-            )
-            val statusText = if (pluggedLabel != null) "$statusBase ($pluggedLabel)" else statusBase
-            addRow(
-                getString(R.string.info_label_status),
-                statusText,
-                valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
-            )
-            batteryHealthLabel(battery.health)?.let { (healthText, isGood) ->
-                addRow(
-                    getString(R.string.info_label_health),
-                    healthText,
-                    valueColor = if (isGood) STATUS_POSITIVE else STATUS_WARNING,
-                )
-            }
-            addRow(
-                getString(R.string.info_label_temp),
-                String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
-            )
-            if (battery.voltageMv > 0) {
-                addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
-            }
-            val chargeCounterUah = getSystemService(BatteryManager::class.java)
-                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-                ?: 0
-            if (chargeCounterUah >= 1000) {
-                addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000} mAh")
-            }
-        }
+        if (battery == null) return
 
-        // Memory & Storage card
+        val levelColor = when {
+            battery.pct in 0..20 -> STATUS_WARNING
+            battery.isCharging -> STATUS_POSITIVE
+            else -> VALUE_PRIMARY
+        }
+        addRow(
+            getString(R.string.info_label_level),
+            if (battery.pct >= 0) "${battery.pct}%" else none,
+            valueColor = levelColor,
+        )
+        val pluggedLabel = if (battery.isCharging) pluggedSourceLabel(battery.plugged) else null
+        val statusBase = getString(
+            if (battery.isCharging) R.string.info_charging else R.string.info_discharging
+        )
+        val statusText = if (pluggedLabel != null) "$statusBase ($pluggedLabel)" else statusBase
+        addRow(
+            getString(R.string.info_label_status),
+            statusText,
+            valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
+        )
+        batteryHealthLabel(battery.health)?.let { (healthText, isGood) ->
+            addRow(
+                getString(R.string.info_label_health),
+                healthText,
+                valueColor = if (isGood) STATUS_POSITIVE else STATUS_WARNING,
+            )
+        }
+        addRow(
+            getString(R.string.info_label_temp),
+            String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
+        )
+        if (battery.voltageMv > 0) {
+            addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
+        }
+        val chargeCounterUah = getSystemService(BatteryManager::class.java)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+            ?: 0
+        if (chargeCounterUah >= 1000) {
+            addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000} mAh")
+        }
+    }
+
+    private fun renderMemoryCard() {
         startCard(getString(R.string.info_section_memory))
         val am = getSystemService(ActivityManager::class.java)
         if (am != null) {
@@ -641,8 +646,9 @@ class DeviceInfoActivity : Activity() {
         val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
         val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
         addRow(getString(R.string.info_label_storage), String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb))
+    }
 
-        // System card
+    private fun renderSystemCard(none: String) {
         startCard(getString(R.string.info_section_system))
         val dm = resources.displayMetrics
         val shape = getString(
@@ -675,10 +681,6 @@ class DeviceInfoActivity : Activity() {
         val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
         if (bootCount >= 0) {
             addRow(getString(R.string.info_label_boots), bootCount.toString())
-        }
-
-        if (!scrollToInfoPending && savedScrollY > 0) {
-            scrollView.post { scrollView.scrollTo(0, savedScrollY) }
         }
     }
 
@@ -730,6 +732,11 @@ class DeviceInfoActivity : Activity() {
     private fun scheduleRefresh() {
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.post(refreshRunnable)
+    }
+
+    private fun requestTileUpdate() {
+        // Use applicationContext so SysUiTileUpdateRequester doesn't leak or crash if Activity finishes.
+        TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
     }
 
     private fun registerWifiCallback() {
@@ -825,82 +832,6 @@ class DeviceInfoActivity : Activity() {
         unregisterReceiver(receiver)
     }
 
-    private data class NetworkAddresses(
-        val ipv4: String?,
-        val ipv6: String?,
-        val mac: String?,
-    )
-
-    private fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddresses {
-        var linkIpv4: String? = null
-        var linkGlobalIpv6: String? = null
-        var linkLocalIpv6: String? = null
-        // Android 11+ restricts NetworkInterface without INTERNET; LinkProperties
-        // exposes the active interface addresses under ACCESS_NETWORK_STATE.
-        linkProps?.linkAddresses?.forEach { linkAddr ->
-            val addr = linkAddr.address
-            if (addr.isLoopbackAddress) return@forEach
-            val raw = addr.hostAddress ?: return@forEach
-            when (addr) {
-                is Inet4Address -> if (linkIpv4 == null) linkIpv4 = raw
-                is Inet6Address -> {
-                    val clean = raw.substringBefore('%')
-                    if (!addr.isLinkLocalAddress) {
-                        if (linkGlobalIpv6 == null) linkGlobalIpv6 = clean
-                    } else if (linkLocalIpv6 == null) {
-                        linkLocalIpv6 = clean
-                    }
-                }
-            }
-        }
-
-        var wlanIpv4: String? = null
-        var fallbackIpv4: String? = null
-        var wlanIpv6: String? = null
-        var fallbackIpv6: String? = null
-        var mac: String? = null
-
-        try {
-            val interfaces = NetworkInterface.getNetworkInterfaces()
-            while (interfaces != null && interfaces.hasMoreElements()) {
-                val iface = interfaces.nextElement()
-                if (iface.isLoopback) continue
-                val isWlan = iface.name.startsWith("wlan")
-
-                if (isWlan && mac == null) {
-                    mac = formatMac(iface.hardwareAddress)
-                }
-
-                if (!iface.isUp) continue
-                val addrs = iface.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr.isLoopbackAddress) continue
-                    val raw = addr.hostAddress ?: continue
-                    when (addr) {
-                        is Inet4Address -> {
-                            if (isWlan && wlanIpv4 == null) wlanIpv4 = raw
-                            else if (addr.isSiteLocalAddress && fallbackIpv4 == null) fallbackIpv4 = raw
-                        }
-                        is Inet6Address -> {
-                            val clean = raw.substringBefore('%')
-                            if (isWlan && wlanIpv6 == null) wlanIpv6 = clean
-                            else if (fallbackIpv6 == null) fallbackIpv6 = clean
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-            // Ignore interface enumeration errors
-        }
-
-        return NetworkAddresses(
-            ipv4 = linkIpv4 ?: wlanIpv4 ?: fallbackIpv4,
-            ipv6 = linkGlobalIpv6 ?: linkLocalIpv6 ?: wlanIpv6 ?: fallbackIpv6,
-            mac = mac,
-        )
-    }
-
     private fun toggleAdbWifi() {
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         pendingAdbWifiEnable = false
@@ -920,7 +851,7 @@ class DeviceInfoActivity : Activity() {
                 mainHandler.postDelayed(verifyAdbWifiRunnable, ADB_WIFI_VERIFY_DELAY_MS)
             } else {
                 Toast.makeText(this, R.string.toast_adb_wifi_off, Toast.LENGTH_SHORT).show()
-                TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+                requestTileUpdate()
                 refresh()
             }
         } catch (_: SecurityException) {
@@ -937,7 +868,7 @@ class DeviceInfoActivity : Activity() {
             toastOffRes = R.string.toast_adb_usb_off,
         )
         if (toggled) {
-            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            requestTileUpdate()
             refresh()
         } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -947,17 +878,10 @@ class DeviceInfoActivity : Activity() {
     private fun lockdown() {
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         pendingAdbWifiEnable = false
-        try {
-            Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
-            Settings.Global.putInt(contentResolver, Settings.Global.ADB_ENABLED, 0)
-            for (key in ANIMATION_SCALE_KEYS) {
-                Settings.Global.putFloat(contentResolver, key, 1f)
-            }
-            Toast.makeText(this, R.string.toast_lockdown_done, Toast.LENGTH_SHORT).show()
-            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+        if (applyLockdown()) {
+            requestTileUpdate()
             refresh()
-        } catch (_: SecurityException) {
-            Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+        } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         }
     }
@@ -970,7 +894,7 @@ class DeviceInfoActivity : Activity() {
             toastOffRes = R.string.toast_stay_awake_off,
         )
         if (toggled) {
-            TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+            requestTileUpdate()
             refresh()
         } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -978,24 +902,9 @@ class DeviceInfoActivity : Activity() {
     }
 
     private fun cycleAnimations(currentScale: Float) {
-        val nextScale = when {
-            currentScale == 0f -> 1f
-            currentScale <= 0.5f -> 0f
-            else -> 0.5f
-        }
-        val toastRes = when (nextScale) {
-            0f -> R.string.toast_animations_off
-            0.5f -> R.string.toast_animations_half
-            else -> R.string.toast_animations_on
-        }
-        try {
-            for (key in ANIMATION_SCALE_KEYS) {
-                Settings.Global.putFloat(contentResolver, key, nextScale)
-            }
-            Toast.makeText(this, toastRes, Toast.LENGTH_SHORT).show()
+        if (cycleAnimationScales(currentScale)) {
             refresh()
-        } catch (_: SecurityException) {
-            Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
+        } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         }
     }
@@ -1025,8 +934,6 @@ class DeviceInfoActivity : Activity() {
             REQ_LOCATION_PERMISSION,
         )
     }
-
-    private fun prefs() = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
 
     private fun openSettings(action: String) {
         try {
@@ -1266,18 +1173,5 @@ class DeviceInfoActivity : Activity() {
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
-        private val ANIMATION_SCALE_KEYS = listOf(
-            Settings.Global.WINDOW_ANIMATION_SCALE,
-            Settings.Global.TRANSITION_ANIMATION_SCALE,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-        )
-        private val OBSERVED_GLOBAL_SETTINGS = listOf(
-            SETTING_ADB_WIFI_ENABLED,
-            Settings.Global.ADB_ENABLED,
-            Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
-            Settings.Global.WIFI_ON,
-            Settings.Global.BLUETOOTH_ON,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-        )
     }
 }
