@@ -5,12 +5,12 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
 ## Features
 
 - **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or Galaxy Watch button double-press) with live 1-tap toggles, Wi-Fi/Bluetooth/Developer options shortcuts, and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
-- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus cycle system animation scales (`1x` / `0.5x` / `0x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights active toggles, displays the watch's local IPv4 address when ADB Wi-Fi is on (hide the app badge and the tile header with the **Header IP** row in the ADB card), and automatically falls back to opening Developer options if the permission is not granted
+- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus toggle ADB USB (`adb_enabled`), cycle system animation scales (`1x` / `0.5x` / `0x`), or trigger a 1-tap **Lockdown** (disables ADB Wi-Fi + ADB USB and resets animations to `1x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights active toggles, displays the watch's local IPv4 address when ADB Wi-Fi is on (hide the app badge and the tile header with the **Header IP** row in the ADB card) and appends battery % to the tile header when below 20%, and automatically falls back to opening Developer options if the permission is not granted
 - **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons adopt Material 3 filled colors when active and tonal surface colors when inactive; tapping outside a button refreshes the tile on demand
-- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, scrollable via the rotating bezel) showing:
-  - **Network**: active transport, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Wi-Fi RSSI/link speed/band, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
-  - **ADB**: `ADB Wi-Fi`, `ADB`, `Stay awake`, `Animations`, `WRITE_SECURE_SETTINGS` grant status, and a **Header IP** toggle for the IPv4 badge
-  - **Battery**: level, charging status, temperature, and voltage (live-updated from `ACTION_BATTERY_CHANGED` broadcasts, only when displayed metrics change)
+- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, keeps the screen on while open, scrollable via the rotating bezel, preserves scroll position on live refreshes) showing:
+  - **Network**: active transport, Internet reachability (validated / captive portal), VPN status, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), Wi-Fi RSSI/link speed/band + channel, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
+  - **ADB**: `ADB Wi-Fi`, `ADB` (1-tap toggle), `Stay awake`, `Animations`, `WRITE_SECURE_SETTINGS` grant status, **Header IP** toggle, and 1-tap **Lockdown**
+  - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), health, temperature, and voltage (live-updated from `ACTION_BATTERY_CHANGED` broadcasts, only when displayed metrics change)
   - **Memory**: available/total RAM and internal storage
   - **System**: model, Android/API version, security patch, build, app version, display (resolution/DPI/shape), and uptime
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings
@@ -93,7 +93,7 @@ Before publishing a release:
 ## Development Notes
 
 - The app uses `androidx.wear.tiles` (`Material3TileService`) and `androidx.wear.protolayout:protolayout-material3` with automatic inline resource registration and no background services
-- Unit tests (`./gradlew testDebugUnitTest`, also run by CI via `./gradlew build`) cover the pure helpers (`formatMac`, `formatUptime`, `formatAnimScale` in `FormatUtils.kt`) and the Settings-action allowlist in `LaunchDevOptionsActivity`
+- Unit tests (`./gradlew testDebugUnitTest`, also run by CI via `./gradlew build`) cover the pure helpers (`formatMac`, `formatUptime`, `formatAnimScale`, `wifiFrequencyToChannel`, `parseBatterySnapshot`, `formatTileHeader` in `FormatUtils.kt`) and the Settings-action allowlist in `LaunchDevOptionsActivity`
 - Unused dependencies were trimmed and R8 minification + resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds (~618 KB unsigned release APK)
 - Privileged `Settings.Global` toggles run inside `DevOptionsTileService` via ProtoLayout `LoadAction` (protected by `BIND_TILE_PROVIDER`); `LaunchDevOptionsActivity` (NoDisplay theme) only opens allowlisted Settings screens, and `DeviceInfoActivity` displays live diagnostics
 
