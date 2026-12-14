@@ -37,6 +37,7 @@ import android.os.Looper
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
+import android.system.Os
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -495,6 +496,17 @@ class DeviceInfoActivity : Activity() {
                 monospace = privateDnsHost != null,
             )
         }
+        val proxy = cm?.defaultProxy
+        val proxyDisplay = when {
+            proxy == null -> null
+            proxy.pacFileUrl != Uri.EMPTY -> proxy.pacFileUrl.toString()
+            !proxy.host.isNullOrEmpty() ->
+                if (proxy.port > 0) "${proxy.host}:${proxy.port}" else proxy.host
+            else -> null
+        }
+        if (proxyDisplay != null) {
+            addRow("Proxy", proxyDisplay, monospace = true)
+        }
 
         // Android redacts networkId to -1 without ACCESS_FINE_LOCATION, while still
         // populating non-location metrics (rssi, linkSpeed, frequency).
@@ -605,6 +617,12 @@ class DeviceInfoActivity : Activity() {
             if (battery.voltageMv > 0) {
                 addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
             }
+            val chargeCounterUah = getSystemService(BatteryManager::class.java)
+                ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+                ?: 0
+            if (chargeCounterUah >= 1000) {
+                addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000} mAh")
+            }
         }
 
         // Memory & Storage card
@@ -632,6 +650,10 @@ class DeviceInfoActivity : Activity() {
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
         addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true)
+        if (Build.SUPPORTED_ABIS.isNotEmpty()) {
+            addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true)
+        }
+        addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true)
         val versionName = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
@@ -648,6 +670,10 @@ class DeviceInfoActivity : Activity() {
             "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
         )
         addRow(getString(R.string.info_label_uptime), formatUptime(SystemClock.elapsedRealtime()))
+        val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+        if (bootCount >= 0) {
+            addRow(getString(R.string.info_label_boots), bootCount.toString())
+        }
 
         if (!scrollToInfoPending && savedScrollY > 0) {
             scrollView.post { scrollView.scrollTo(0, savedScrollY) }

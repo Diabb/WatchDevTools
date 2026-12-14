@@ -76,6 +76,9 @@
     <string name="info_lockdown_action">ADB off + 1x</string>
     <string name="info_lockdown_safe">Sûr</string>
     <string name="toast_lockdown_done">Verrouillage : ADB off, animations 1x</string>
+    <string name="info_label_charge">Charge</string>
+    <string name="info_label_kernel">Noyau</string>
+    <string name="info_label_boots">Démarrages</string>
     <string name="toast_animations_off">Animations 0x (désactivées)</string>
     <string name="toast_animations_half">Animations 0.5x (rapides)</string>
     <string name="toast_animations_on">Animations 1x (normal)</string>
