@@ -51,7 +51,7 @@
     <string name="toast_stay_awake_off">Stay awake OFF</string>
     <string name="btn_animations">Animations</string>
     <string name="info_animations_custom">Custom</string>
-    <string name="info_label_header_ip">Header IP</string>
+    <string name="chip_show_ipv4">Show IP (header)</string>
     <string name="info_label_version">Version</string>
     <string name="toast_animations_off">Animations 0x (disabled)</string>
     <string name="toast_animations_half">Animations 0.5x (fast)</string>
