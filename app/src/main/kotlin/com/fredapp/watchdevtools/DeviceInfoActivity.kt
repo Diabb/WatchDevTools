@@ -8,6 +8,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -106,6 +108,16 @@ class DeviceInfoActivity : Activity() {
     private val refreshRunnable = Runnable {
         if (!isResumed) return@Runnable
         refresh()
+    }
+
+    // Battery level/temperature only change over time (no Settings.Global event),
+    // so re-render every 30 s while the screen is in the foreground.
+    private val batteryTickRunnable = object : Runnable {
+        override fun run() {
+            if (!isResumed) return
+            refresh()
+            mainHandler.postDelayed(this, BATTERY_TICK_INTERVAL_MS)
+        }
     }
 
     private val verifyAdbWifiRunnable = Runnable {
@@ -262,6 +274,7 @@ class DeviceInfoActivity : Activity() {
         refresh()
         registerSettingsObserver()
         registerWifiCallback()
+        mainHandler.postDelayed(batteryTickRunnable, BATTERY_TICK_INTERVAL_MS)
         if (scrollToInfoPending) {
             scrollToInfoPending = false
             scrollView.post { scrollView.scrollTo(0, contentContainer.top) }
@@ -274,6 +287,7 @@ class DeviceInfoActivity : Activity() {
         pendingAdbWifiEnable = false
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
+        mainHandler.removeCallbacks(batteryTickRunnable)
         unregisterSettingsObserver()
         unregisterWifiCallback()
     }
@@ -329,7 +343,8 @@ class DeviceInfoActivity : Activity() {
         val linkProps = cm?.getLinkProperties(activeNetwork)
         val netAddrs = collectNetworkAddresses(linkProps)
 
-        if (adbWifi && netAddrs.ipv4 != null) {
+        val showIpv4 = prefs().getBoolean(PREF_SHOW_IPV4, true)
+        if (adbWifi && showIpv4 && netAddrs.ipv4 != null) {
             subtitleView.text = netAddrs.ipv4
             subtitleView.visibility = View.VISIBLE
         } else {
@@ -368,6 +383,20 @@ class DeviceInfoActivity : Activity() {
                 fgColor = if (animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
             ) {
                 cycleAnimations(animScale)
+            }
+        )
+        controlsContainer.addView(
+            toggleChip(
+                iconRes = R.drawable.ic_wifi,
+                title = getString(R.string.chip_show_ipv4),
+                status = if (showIpv4) onText else offText,
+                bgColor = if (showIpv4) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
+                fgColor = if (showIpv4) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+            ) {
+                val now = !prefs().getBoolean(PREF_SHOW_IPV4, true)
+                prefs().edit().putBoolean(PREF_SHOW_IPV4, now).apply()
+                TileService.getUpdater(applicationContext).requestUpdate(DevOptionsTileService::class.java)
+                refresh()
             }
         )
 
@@ -484,6 +513,16 @@ class DeviceInfoActivity : Activity() {
             if (adbWifi) onText else offText,
             valueColor = if (adbWifi) STATUS_WARNING else STATUS_INACTIVE,
         )
+        if (adbWifi && netAddrs.ipv4 != null) {
+            val port = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_PORT, DEFAULT_ADB_WIFI_PORT)
+            addRow("adb connect", "${netAddrs.ipv4}:$port", monospace = true) {
+                val clip = getSystemService(ClipboardManager::class.java)
+                clip?.setPrimaryClip(
+                    ClipData.newPlainText("adb_connect", "adb connect ${netAddrs.ipv4}:$port")
+                )
+                Toast.makeText(this, R.string.toast_copied, Toast.LENGTH_SHORT).show()
+            }
+        }
         addRow(
             getString(R.string.info_section_adb),
             if (adbUsb) onText else offText,
@@ -560,6 +599,17 @@ class DeviceInfoActivity : Activity() {
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
         addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true)
+        val versionName = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0).versionName
+            }
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+        addRow(getString(R.string.info_label_version), versionName ?: none)
         addRow(
             getString(R.string.info_label_display),
             "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
@@ -733,23 +783,6 @@ class DeviceInfoActivity : Activity() {
         )
     }
 
-    private fun formatMac(bytes: ByteArray?): String? {
-        if (bytes == null || bytes.size != 6) return null
-        val formatted = bytes.joinToString(":") { String.format(Locale.US, "%02X", it) }
-        return formatted.takeIf { it != "02:00:00:00:00:00" && it != "00:00:00:00:00:00" }
-    }
-
-    private fun formatUptime(ms: Long): String {
-        val totalMin = ms / 60_000
-        val days = totalMin / (60 * 24)
-        val hours = (totalMin / 60) % 24
-        val mins = totalMin % 60
-        return buildString {
-            if (days > 0) append("${days}d ")
-            append("${hours}h ${mins}m")
-        }
-    }
-
     private fun toggleAdbWifi() {
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         pendingAdbWifiEnable = false
@@ -816,13 +849,6 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
-    private fun formatAnimScale(scale: Float): String =
-        if (scale == scale.toInt().toFloat()) {
-            "${scale.toInt()}x"
-        } else {
-            String.format(Locale.US, "%.1fx", scale)
-        }
-
     private fun requestLocationPermissionOrOpenAppSettings() {
         val prefs = getPreferences(MODE_PRIVATE)
         val alreadyRequested = prefs.getBoolean(PREF_LOCATION_REQUESTED, false)
@@ -848,6 +874,8 @@ class DeviceInfoActivity : Activity() {
             REQ_LOCATION_PERMISSION,
         )
     }
+
+    private fun prefs() = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
 
     private fun openSettings(action: String) {
         try {
@@ -1068,6 +1096,7 @@ class DeviceInfoActivity : Activity() {
         /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
+        private const val BATTERY_TICK_INTERVAL_MS = 30_000L
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
         private val ANIMATION_SCALE_KEYS = listOf(
             Settings.Global.WINDOW_ANIMATION_SCALE,

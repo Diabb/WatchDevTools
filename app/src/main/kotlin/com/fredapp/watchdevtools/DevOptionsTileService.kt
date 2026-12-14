@@ -55,7 +55,11 @@ import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.minutes
 
 internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+internal const val SETTING_ADB_WIFI_PORT = "adb_wifi_port"
+internal const val DEFAULT_ADB_WIFI_PORT = 5555
 internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
+internal const val PREFS_NAME = "watchdevtools_prefs"
+internal const val PREF_SHOW_IPV4 = "show_ipv4"
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
         BatteryManager.BATTERY_PLUGGED_USB or
@@ -104,7 +108,9 @@ class DevOptionsTileService : Material3TileService() {
         val isBluetoothOn =
             Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
 
-        val headerText = if (isAdbWifiOn) {
+        val showIpv4 = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_SHOW_IPV4, true)
+        val headerText = if (isAdbWifiOn && showIpv4) {
             localWifiIpv4() ?: getString(R.string.app_name)
         } else {
             getString(R.string.app_name)
