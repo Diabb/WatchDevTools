@@ -24,7 +24,7 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
 
 ## Installation
 
-Download `WatchDevTools-1.0.apk` from the [WatchDevTools 1.0 release](https://github.com/FredApps/WatchDevTools/releases/tag/1.0).
+Download the latest `WatchDevTools-*.apk` (and verify `SHA256SUMS.txt`) from [Releases](https://github.com/Diabb/WatchDevTools/releases).
 
 Install it on a Wear OS watch with wireless debugging:
 
@@ -94,15 +94,24 @@ To build and install directly to a connected watch:
 
 ## Release Builds
 
-Release APKs/AABs should be signed with your private Android signing key. Keep signing properties and keystores outside git; the repository ignores `local.properties`, `*.keystore`, `*.jks`, `*.apk`, and `*.aab`.
+Release APKs should be signed with your private Android signing key. Keep signing properties and keystores outside git; the repository ignores `local.properties`, `*.keystore`, `*.jks`, `*.apk`, and `*.aab`.
 
-The GitHub 1.0 APK is debug-signed for direct sideloading from the release page.
+Local signed release build:
 
-Before publishing a release:
+```bash
+SIGNING_STORE_FILE=/path/to/release.keystore \
+SIGNING_STORE_PASSWORD=... \
+SIGNING_KEY_ALIAS=... \
+SIGNING_KEY_PASSWORD=... \
+./gradlew assembleRelease
+```
+
+CI releases are automated by `.github/workflows/release.yml` on `v*` tags when the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` are configured. Each release attaches the signed APK and `SHA256SUMS.txt`.
+
+Before tagging a release:
 
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts`
-2. Build the release artifact with `./gradlew assembleRelease`
-3. Sign the artifact using your local signing configuration
+2. Tag and push (`git tag v1.1.0 && git push origin v1.1.0`)
 
 ## Configuration
 

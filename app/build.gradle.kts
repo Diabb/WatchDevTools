@@ -20,11 +20,35 @@ android {
         localeFilters += listOf("en", "fr")
     }
 
+    val signingStoreFile = providers.environmentVariable("SIGNING_STORE_FILE").orNull
+    val signingStorePassword = providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull
+    val signingKeyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
+    val signingKeyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
+    val hasReleaseSigning =
+        !signingStoreFile.isNullOrBlank() &&
+            !signingStorePassword.isNullOrBlank() &&
+            !signingKeyAlias.isNullOrBlank() &&
+            !signingKeyPassword.isNullOrBlank()
+
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(signingStoreFile)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -37,6 +61,7 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
+        allWarningsAsErrors.set(true)
     }
 }
 
