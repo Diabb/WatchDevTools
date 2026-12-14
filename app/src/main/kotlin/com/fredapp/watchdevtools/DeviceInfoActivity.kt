@@ -111,7 +111,7 @@ class DeviceInfoActivity : Activity() {
     }
 
     private var batteryReceiver: BroadcastReceiver? = null
-    private var lastBatterySnapshot: String? = null
+    private var displayedBattery: BatterySnapshot? = null
 
     private val verifyAdbWifiRunnable = Runnable {
         if (!pendingAdbWifiEnable) return@Runnable
@@ -512,7 +512,7 @@ class DeviceInfoActivity : Activity() {
             valueColor = if (hasSecurePerm) STATUS_POSITIVE else STATUS_WARNING,
         )
         addRow(
-            getString(R.string.chip_show_ipv4),
+            getString(R.string.info_label_header_ip),
             if (showIpv4) onText else offText,
             valueColor = if (showIpv4) STATUS_POSITIVE else STATUS_INACTIVE,
         ) {
@@ -525,30 +525,30 @@ class DeviceInfoActivity : Activity() {
         // Battery card
         startCard(getString(R.string.info_section_battery))
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        if (batIntent != null) {
-            val level = batIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = batIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-            val pct = if (level >= 0) (level * 100) / scale else -1
-            val tempC = batIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
-            val voltageMv = batIntent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
-            val status = batIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-
+        val battery = batIntent?.let { extractBatterySnapshot(it) }
+        displayedBattery = battery
+        if (battery != null) {
             val levelColor = when {
-                pct in 0..20 -> STATUS_WARNING
-                isCharging -> STATUS_POSITIVE
+                battery.pct in 0..20 -> STATUS_WARNING
+                battery.isCharging -> STATUS_POSITIVE
                 else -> VALUE_PRIMARY
             }
-            addRow(getString(R.string.info_label_level), if (pct >= 0) "$pct%" else none, valueColor = levelColor)
+            addRow(
+                getString(R.string.info_label_level),
+                if (battery.pct >= 0) "${battery.pct}%" else none,
+                valueColor = levelColor,
+            )
             addRow(
                 getString(R.string.info_label_status),
-                getString(if (isCharging) R.string.info_charging else R.string.info_discharging),
-                valueColor = if (isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
+                getString(if (battery.isCharging) R.string.info_charging else R.string.info_discharging),
+                valueColor = if (battery.isCharging) STATUS_POSITIVE else VALUE_PRIMARY,
             )
-            addRow(getString(R.string.info_label_temp), String.format(Locale.US, "%.1f °C", tempC))
-            if (voltageMv > 0) {
-                addRow(getString(R.string.info_label_voltage), "$voltageMv mV")
+            addRow(
+                getString(R.string.info_label_temp),
+                String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
+            )
+            if (battery.voltageMv > 0) {
+                addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
             }
         }
 
@@ -685,33 +685,48 @@ class DeviceInfoActivity : Activity() {
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
     }
 
-    private fun batterySnapshot(intent: Intent): String {
+    private data class BatterySnapshot(
+        val pct: Int,
+        val isCharging: Boolean,
+        val tempTenths: Int,
+        val voltageMv: Int,
+    )
+
+    private fun extractBatterySnapshot(intent: Intent): BatterySnapshot {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val pct = if (level >= 0) (level * 100) / scale else -1
-        return "$pct|${intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)}|" +
-            "${intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)}|" +
-            intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        return BatterySnapshot(
+            pct = pct,
+            isCharging = isCharging,
+            tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
+            voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
+        )
     }
 
     // Battery level/temperature only change over time (no Settings.Global event), so
-    // listen to ACTION_BATTERY_CHANGED and re-render only when metrics actually change
+    // listen to ACTION_BATTERY_CHANGED and re-render only when displayed metrics change
     // (a full refresh() rebuilds all views and would interrupt scrolling/taps).
     private fun registerBatteryReceiver() {
         if (batteryReceiver != null) return
-        lastBatterySnapshot = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            ?.let { batterySnapshot(it) }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                val snapshot = batterySnapshot(intent)
-                if (snapshot != lastBatterySnapshot) {
-                    lastBatterySnapshot = snapshot
+                val next = extractBatterySnapshot(intent)
+                if (next != displayedBattery) {
                     scheduleRefresh()
                 }
             }
         }
         batteryReceiver = receiver
-        registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
     }
 
     private fun unregisterBatteryReceiver() {
