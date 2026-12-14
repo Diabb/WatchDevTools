@@ -9,6 +9,8 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -1110,6 +1112,18 @@ class DeviceInfoActivity : Activity() {
                 }
             } else {
                 setPadding(0, dp(2), 0, dp(2))
+                isLongClickable = true
+                setOnLongClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(label, value))
+                    Toast.makeText(
+                        this@DeviceInfoActivity,
+                        getString(R.string.toast_copied, label),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    true
+                }
             }
         }
         (currentCard ?: contentContainer).addView(tv)

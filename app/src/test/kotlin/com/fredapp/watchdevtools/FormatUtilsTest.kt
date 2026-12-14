@@ -91,10 +91,10 @@ class FormatUtilsTest {
     }
 
     @Test
-    fun formatTileHeader_appendsLowBatteryWithoutHidingIp() {
+    fun formatTileHeader_prioritizesIpOverLowBattery() {
         assertEquals("DevTools", formatTileHeader("DevTools", "192.168.1.42", true, false, 80))
         assertEquals("DevTools · 15%", formatTileHeader("DevTools", "192.168.1.42", true, false, 15))
-        assertEquals("192.168.1.42 · 15%", formatTileHeader("DevTools", "192.168.1.42", true, true, 15))
+        assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 15))
         assertEquals("DevTools · 19%", formatTileHeader("DevTools", "192.168.1.42", false, true, 19))
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 20))
     }

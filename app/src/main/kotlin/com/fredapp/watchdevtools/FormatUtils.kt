@@ -94,6 +94,6 @@ internal fun formatTileHeader(
     isAdbWifiOn: Boolean,
     batteryPct: Int,
 ): String {
-    val base = if (isAdbWifiOn && showIpv4 && ipv4 != null) ipv4 else appName
-    return if (batteryPct in 0 until LOW_BATTERY_THRESHOLD) "$base · $batteryPct%" else base
+    if (isAdbWifiOn && showIpv4 && ipv4 != null) return ipv4
+    return if (batteryPct in 0 until LOW_BATTERY_THRESHOLD) "$appName · $batteryPct%" else appName
 }

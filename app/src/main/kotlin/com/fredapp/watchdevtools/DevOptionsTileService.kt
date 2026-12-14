@@ -121,6 +121,7 @@ class DevOptionsTileService : Material3TileService() {
             isAdbWifiOn = isAdbWifiOn,
             batteryPct = batteryPct,
         )
+        val showingIpv4 = ipv4 != null
         val isLowBattery = batteryPct in 0 until LOW_BATTERY_THRESHOLD
 
         val inactiveColors = filledTonalButtonColors().copy(iconColor = colorScheme.onSurface)
@@ -143,8 +144,9 @@ class DevOptionsTileService : Material3TileService() {
                     text = headerText.layoutString,
                     typography = Typography.TITLE_SMALL,
                     color = when {
-                        isAdbWifiOn -> colorScheme.primary
+                        showingIpv4 -> colorScheme.primary
                         isLowBattery -> colorScheme.error
+                        isAdbWifiOn -> colorScheme.primary
                         else -> colorScheme.onSurfaceVariant
                     },
                 )
