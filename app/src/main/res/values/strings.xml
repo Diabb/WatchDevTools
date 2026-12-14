@@ -51,5 +51,6 @@
     <string name="toast_stay_awake_off">Stay awake OFF</string>
     <string name="btn_animations">Animations</string>
     <string name="toast_animations_off">Animations 0x (disabled)</string>
+    <string name="toast_animations_half">Animations 0.5x (fast)</string>
     <string name="toast_animations_on">Animations 1x (default)</string>
 </resources>

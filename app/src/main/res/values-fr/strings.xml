@@ -51,5 +51,6 @@
     <string name="toast_stay_awake_off">Écran actif en charge : OFF</string>
     <string name="btn_animations">Animations</string>
     <string name="toast_animations_off">Animations 0x (désactivées)</string>
+    <string name="toast_animations_half">Animations 0.5x (rapides)</string>
     <string name="toast_animations_on">Animations 1x (normal)</string>
 </resources>

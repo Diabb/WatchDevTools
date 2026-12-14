@@ -309,15 +309,13 @@ class DeviceInfoActivity : Activity() {
         val adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
         val stayAwake =
             Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
-        val animationsDisabled =
-            ANIMATION_SCALE_KEYS.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }
-        val animScaleLabel = if (animationsDisabled) {
-            "0x"
+        val animScale = if (ANIMATION_SCALE_KEYS.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }) {
+            0f
         } else {
-            formatAnimScale(
-                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-            )
+            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         }
+        val animScaleLabel = formatAnimScale(animScale)
+        val animationsCustom = animScale != 1f
         val wifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
         val btOn = Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
         val hasSecurePerm =
@@ -364,10 +362,10 @@ class DeviceInfoActivity : Activity() {
                 iconRes = R.drawable.ic_animations,
                 title = getString(R.string.btn_animations),
                 status = animScaleLabel,
-                bgColor = if (animationsDisabled) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
-                fgColor = if (animationsDisabled) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
+                bgColor = if (animationsCustom) BTN_PRIMARY_BG else BTN_SECONDARY_BG,
+                fgColor = if (animationsCustom) BTN_PRIMARY_FG else BTN_SECONDARY_FG,
             ) {
-                toggleAnimations(animationsDisabled)
+                cycleAnimations(animScale)
             }
         )
 
@@ -497,7 +495,7 @@ class DeviceInfoActivity : Activity() {
         addRow(
             getString(R.string.btn_animations),
             animScaleLabel,
-            valueColor = if (animationsDisabled) SECTION_ACCENT else VALUE_PRIMARY,
+            valueColor = if (animationsCustom) SECTION_ACCENT else VALUE_PRIMARY,
         )
         addRow(
             "WRITE_SECURE",
@@ -793,17 +791,22 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
-    private fun toggleAnimations(currentlyDisabled: Boolean) {
-        val nextScale = if (currentlyDisabled) 1f else 0f
+    private fun cycleAnimations(currentScale: Float) {
+        val nextScale = when {
+            currentScale == 0f -> 1f
+            currentScale <= 0.5f -> 0f
+            else -> 0.5f
+        }
+        val toastRes = when (nextScale) {
+            0f -> R.string.toast_animations_off
+            0.5f -> R.string.toast_animations_half
+            else -> R.string.toast_animations_on
+        }
         try {
             for (key in ANIMATION_SCALE_KEYS) {
                 Settings.Global.putFloat(contentResolver, key, nextScale)
             }
-            Toast.makeText(
-                this,
-                if (nextScale == 0f) R.string.toast_animations_off else R.string.toast_animations_on,
-                Toast.LENGTH_SHORT,
-            ).show()
+            Toast.makeText(this, toastRes, Toast.LENGTH_SHORT).show()
             refresh()
         } catch (_: SecurityException) {
             Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
