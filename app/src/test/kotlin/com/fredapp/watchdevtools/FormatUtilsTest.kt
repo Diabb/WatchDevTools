@@ -117,4 +117,16 @@ class FormatUtilsTest {
         assertEquals(AppTheme.CYBERPUNK, AppTheme.MATRIX.next())
         assertEquals(AppTheme.DEFAULT, AppTheme.CYBERPUNK.next())
     }
+
+    @Test
+    fun batterySnapshot_distinguishesMajorAndDetailChanges() {
+        val base = BatterySnapshot(pct = 80, isCharging = false, plugged = 0, health = 2, tempTenths = 310, voltageMv = 3900)
+        val jitterOnly = base.copy(tempTenths = 311, voltageMv = 3895)
+        val pctChanged = base.copy(pct = 79)
+        val chargingChanged = base.copy(isCharging = true, plugged = 2)
+        assertEquals(false, jitterOnly.hasMajorChangeFrom(base))
+        assertEquals(true, pctChanged.hasMajorChangeFrom(base))
+        assertEquals(true, chargingChanged.hasMajorChangeFrom(base))
+        assertEquals(true, base.hasMajorChangeFrom(null))
+    }
 }

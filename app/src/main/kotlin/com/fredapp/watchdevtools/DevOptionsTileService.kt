@@ -307,9 +307,11 @@ class DevOptionsTileService : Material3TileService() {
             onClick = clickable(id = CLICK_REFRESH, action = loadAction()),
         )
 
+        // User taps trigger loadAction() and DeviceInfoActivity calls requestTileUpdate() on
+        // changes, so a 15-minute freshness window avoids waking the tile process every minute.
         return tile(
             timeline = Timeline.fromLayoutElement(layout),
-            freshness = 1.minutes,
+            freshness = 15.minutes,
         )
     }
 

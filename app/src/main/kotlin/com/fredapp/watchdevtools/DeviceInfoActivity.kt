@@ -46,13 +46,14 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -84,10 +85,12 @@ class DeviceInfoActivity : Activity() {
     private lateinit var aboutButton: Button
     private var currentCard: LinearLayout? = null
     private var palette: ThemePalette = AppTheme.DEFAULT.palette()
+    private var matrixBgView: MatrixRainBackgroundView? = null
     private var easterEggOverlay: EasterEggOverlayView? = null
     private var easterEggToast: Toast? = null
     private var headerTapCount = 0
     private var lastHeaderTapMs = 0L
+    private var lastBatteryRefreshMs = 0L
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
@@ -153,11 +156,10 @@ class DeviceInfoActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         scrollToInfoPending = intent.getBooleanExtra(EXTRA_SCROLL_TO_INFO, false)
 
         scrollView = ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(Color.TRANSPARENT)
             descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             isFocusable = true
             isFocusableInTouchMode = true
@@ -253,6 +255,7 @@ class DeviceInfoActivity : Activity() {
 
         scrollView.addView(root)
         rootFrame = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
             addView(
                 scrollView,
                 FrameLayout.LayoutParams(
@@ -293,17 +296,13 @@ class DeviceInfoActivity : Activity() {
         easterEggToast?.cancel()
         easterEggToast = null
         clearEasterEggOverlay()
+        stopMatrixBackground()
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.removeCallbacks(disarmLockdownRunnable)
         unregisterSettingsObserver()
         unregisterBatteryReceiver()
         unregisterWifiCallback()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        requestTileUpdate()
     }
 
     override fun onRequestPermissionsResult(
@@ -331,6 +330,7 @@ class DeviceInfoActivity : Activity() {
         val flags = readDevFlagsSnapshot()
         palette = flags.theme.palette()
         applyChromeTheme()
+        updateMatrixBackground(flags.theme, flags.animScale)
         val animScaleLabel = if (flags.animationsMixed) {
             getString(R.string.info_animations_custom)
         } else {
@@ -369,7 +369,7 @@ class DeviceInfoActivity : Activity() {
 
     private fun applyChromeTheme() {
         headerView.setTextColor(palette.headerText)
-        headerView.typeface = if (palette.useMonospaceHeader) {
+        headerView.typeface = if (palette.useTerminalTypography) {
             Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         } else {
             Typeface.DEFAULT_BOLD
@@ -537,7 +537,12 @@ class DeviceInfoActivity : Activity() {
             }
         }
         addRow("IPv4", netAddrs.ipv4 ?: none, monospace = netAddrs.ipv4 != null)
-        addRow("IPv6", netAddrs.ipv6 ?: none, monospace = netAddrs.ipv6 != null)
+        addRow(
+            "IPv6",
+            netAddrs.ipv6 ?: none,
+            monospace = netAddrs.ipv6 != null,
+            compactMono = netAddrs.ipv6 != null,
+        )
 
         val gateway = linkProps?.routes
             ?.firstOrNull { it.isDefaultRoute && it.gateway != null }
@@ -585,7 +590,9 @@ class DeviceInfoActivity : Activity() {
                 addRow(getString(R.string.info_label_band), "${wifiInfo.frequency} MHz ($bandDetail)")
             }
         }
-        addRow("MAC", netAddrs.mac ?: getString(R.string.info_mac_hidden), monospace = netAddrs.mac != null)
+        netAddrs.mac?.let { mac ->
+            addRow("MAC", mac, monospace = true)
+        }
     }
 
     private fun renderAdbCard(
@@ -633,6 +640,7 @@ class DeviceInfoActivity : Activity() {
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val battery = batIntent?.let { extractBatterySnapshot(it) }
         displayedBattery = battery
+        lastBatteryRefreshMs = SystemClock.elapsedRealtime()
         if (battery == null) return
 
         val levelColor = when {
@@ -702,11 +710,11 @@ class DeviceInfoActivity : Activity() {
         addRow(getString(R.string.info_label_model), "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
         addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
-        addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true)
+        addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true, compactMono = true)
         if (Build.SUPPORTED_ABIS.isNotEmpty()) {
-            addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true)
+            addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true, compactMono = true)
         }
-        addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true)
+        addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true, compactMono = true)
         val versionName = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
@@ -858,15 +866,19 @@ class DeviceInfoActivity : Activity() {
             else -> null
         }
 
-    // Battery level/temperature only change over time (no Settings.Global event), so
-    // listen to ACTION_BATTERY_CHANGED and re-render only when displayed metrics change
-    // (a full refresh() rebuilds all views and would interrupt scrolling/taps).
+    // Battery level/temperature change asynchronously via ACTION_BATTERY_CHANGED;
+    // re-render immediately on pct/charging/health changes, but throttle minor mV/0.1°C jitter
+    // to at most once every 10 s to save CPU and avoid rebuilding the screen during scrolling.
     private fun registerBatteryReceiver() {
         if (batteryReceiver != null) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val next = extractBatterySnapshot(intent)
-                if (next != displayedBattery) {
+                val now = SystemClock.elapsedRealtime()
+                val majorChange = next.hasMajorChangeFrom(displayedBattery)
+                val detailDue = next != displayedBattery &&
+                    now - lastBatteryRefreshMs >= BATTERY_DETAIL_REFRESH_MS
+                if (majorChange || detailDue) {
                     scheduleRefresh()
                 }
             }
@@ -972,6 +984,7 @@ class DeviceInfoActivity : Activity() {
 
     private fun cycleAnimations(currentScale: Float) {
         if (cycleAnimationScales(currentScale)) {
+            requestTileUpdate()
             refresh()
         } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
@@ -1083,21 +1096,48 @@ class DeviceInfoActivity : Activity() {
         rootFrame.removeView(current)
     }
 
+    private fun updateMatrixBackground(theme: AppTheme, animScale: Float) {
+        if (theme == AppTheme.MATRIX && isResumed && animScale > 0f) {
+            if (matrixBgView == null) {
+                val bg = MatrixRainBackgroundView(this)
+                matrixBgView = bg
+                rootFrame.addView(
+                    bg,
+                    0,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            matrixBgView?.start()
+        } else {
+            stopMatrixBackground()
+        }
+    }
+
+    private fun stopMatrixBackground() {
+        val current = matrixBgView ?: return
+        matrixBgView = null
+        current.stop()
+        rootFrame.removeView(current)
+    }
+
     private fun startCard(title: String) {
         val cardBg = GradientDrawable().apply {
             setColor(palette.cardSurface)
-            cornerRadius = dp(18).toFloat()
+            cornerRadius = dp(16).toFloat()
             setStroke(dp(1), palette.cardStroke)
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = cardBg
-            setPadding(dp(14), dp(11), dp(14), dp(11))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(8)
+                bottomMargin = dp(6)
             }
         }
         val header = TextView(this).apply {
@@ -1105,8 +1145,12 @@ class DeviceInfoActivity : Activity() {
             setTextColor(palette.sectionAccent)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             letterSpacing = 0.08f
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, 0, 0, dp(5))
+            typeface = if (palette.useTerminalTypography) {
+                Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            } else {
+                Typeface.DEFAULT_BOLD
+            }
+            setPadding(dp(2), 0, 0, dp(4))
         }
         card.addView(header)
         contentContainer.addView(card)
@@ -1118,6 +1162,7 @@ class DeviceInfoActivity : Activity() {
         value: String,
         valueColor: Int = palette.valuePrimary,
         monospace: Boolean = false,
+        compactMono: Boolean = false,
         onClick: (() -> Unit)? = null,
     ) {
         val labelPart = "$label: "
@@ -1127,32 +1172,59 @@ class DeviceInfoActivity : Activity() {
                 ForegroundColorSpan(palette.labelMuted),
                 0,
                 labelPart.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            setSpan(
+                RelativeSizeSpan(0.92f),
+                0,
+                labelPart.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
             setSpan(
                 ForegroundColorSpan(valueColor),
                 labelPart.length,
                 length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
-            if (monospace) {
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                labelPart.length,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            if (monospace || palette.useTerminalTypography) {
                 setSpan(
                     TypefaceSpan("monospace"),
                     labelPart.length,
                     length,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            if (compactMono) {
+                setSpan(
+                    RelativeSizeSpan(0.88f),
+                    labelPart.length,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
         }
         val tv = TextView(this).apply {
             text = styled
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setLineSpacing(dp(1).toFloat(), 1f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(2).toFloat(), 1f)
             if (onClick != null) {
-                background = rippleBackground(Color.TRANSPARENT, cornerRadiusDp = 8)
+                background = rippleBackground(palette.interactiveRowBg, cornerRadiusDp = 10)
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(36)
-                setPadding(0, dp(6), dp(4), dp(6))
+                minimumHeight = dp(32)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(3)
+                    bottomMargin = dp(2)
+                }
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -1160,7 +1232,7 @@ class DeviceInfoActivity : Activity() {
                     onClick()
                 }
             } else {
-                setPadding(0, dp(2), 0, dp(2))
+                setPadding(dp(2), dp(3), dp(2), dp(3))
                 isLongClickable = true
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -1317,6 +1389,68 @@ class DeviceInfoActivity : Activity() {
             resources.displayMetrics
         ).toInt()
 
+    // Subtle low-FPS (~12.5 fps) Matrix rain drawn behind translucent cards only while the
+    // Matrix theme is active, the Activity is resumed, and system animations are enabled.
+    private class MatrixRainBackgroundView(context: Context) : View(context) {
+        private val startMs = SystemClock.uptimeMillis()
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP,
+                11f,
+                resources.displayMetrics,
+            )
+        }
+        private var running = false
+        private val frameTick = Runnable {
+            if (running) invalidate()
+        }
+
+        fun start() {
+            if (running) return
+            running = true
+            invalidate()
+        }
+
+        fun stop() {
+            running = false
+            removeCallbacks(frameTick)
+        }
+
+        override fun onDetachedFromWindow() {
+            stop()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (!running) return
+            val elapsed = SystemClock.uptimeMillis() - startMs
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val cols = 11
+            val colW = w / cols
+            val step = paint.textSize * 1.25f
+            val cycleH = h + step * 6
+            val tick = (elapsed / 120L).toInt()
+            for (c in 0 until cols) {
+                val speed = 0.085f + (c * 29 % 7) * 0.015f
+                val headY = ((elapsed * speed + c * 91f) % cycleH) - step * 2
+                for (t in 0..4) {
+                    val y = headY - t * step
+                    if (y < -step || y > h + step) continue
+                    val glyphIdx = (tick + c * 5 + t * 11) and 0x1F
+                    val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
+                    paint.color = if (t == 0) 0xFF98FFAD.toInt() else 0xFF00E676.toInt()
+                    paint.alpha = if (t == 0) 118 else (84 - t * 16).coerceAtLeast(18)
+                    canvas.drawText(ch, c * colW + colW * 0.25f, y, paint)
+                }
+            }
+            postDelayed(frameTick, MATRIX_BG_FRAME_MS)
+        }
+    }
+
     // One-shot non-interactive Canvas burst (1.4 s) allocated only on 7-tap Easter egg unlock
     // and detached immediately on finish so idle CPU/RAM cost stays zero.
     private class EasterEggOverlayView(
@@ -1363,7 +1497,7 @@ class DeviceInfoActivity : Activity() {
                         val y = headY - t * step
                         if (y < -step || y > h + step) continue
                         val glyphIdx = ((elapsed / 70L).toInt() + c * 7 + t * 13) and 0x1F
-                        val ch = MATRIX_GLYPHS[glyphIdx % MATRIX_GLYPHS.length].toString()
+                        val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
                         paint.color = if (t == 0) 0xFFD7FFE2.toInt() else 0xFF00E676.toInt()
                         paint.alpha = (((1f - t / 6f) * 210f) * alphaScale).toInt().coerceIn(0, 255)
                         canvas.drawText(ch, c * colW + colW * 0.2f, y, paint)
@@ -1393,9 +1527,12 @@ class DeviceInfoActivity : Activity() {
         private const val REQ_LOCATION_PERMISSION = 1001
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
         private const val LOCKDOWN_ARM_TIMEOUT_MS = 3_000L
+        private const val BATTERY_DETAIL_REFRESH_MS = 10_000L
+        private const val MATRIX_BG_FRAME_MS = 80L
         private const val EASTER_EGG_TAPS = 7
         private const val EASTER_EGG_WINDOW_MS = 2_500L
         private const val EASTER_EGG_DURATION_MS = 1_400L
         private const val MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソ7A9F"
+        private val MATRIX_GLYPH_STRINGS = Array(MATRIX_GLYPHS.length) { MATRIX_GLYPHS[it].toString() }
     }
 }
