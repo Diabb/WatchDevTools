@@ -309,13 +309,15 @@ class DeviceInfoActivity : Activity() {
         val adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1
         val stayAwake =
             Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
-        val animScale = if (ANIMATION_SCALE_KEYS.all { Settings.Global.getFloat(contentResolver, it, 1f) == 0f }) {
-            0f
+        val animScales = ANIMATION_SCALE_KEYS.map { Settings.Global.getFloat(contentResolver, it, 1f) }
+        val animationsMixed = animScales.distinct().size > 1
+        val animScale = animScales.first()
+        val animScaleLabel = if (animationsMixed) {
+            getString(R.string.info_animations_custom)
         } else {
-            Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            formatAnimScale(animScale)
         }
-        val animScaleLabel = formatAnimScale(animScale)
-        val animationsCustom = animScale != 1f
+        val animationsCustom = animationsMixed || animScale != 1f
         val wifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0
         val btOn = Settings.Global.getInt(contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
         val hasSecurePerm =
