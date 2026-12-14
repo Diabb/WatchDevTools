@@ -85,6 +85,7 @@ class DeviceInfoActivity : Activity() {
     private var currentCard: LinearLayout? = null
     private var palette: ThemePalette = AppTheme.DEFAULT.palette()
     private var easterEggOverlay: EasterEggOverlayView? = null
+    private var easterEggToast: Toast? = null
     private var headerTapCount = 0
     private var lastHeaderTapMs = 0L
     private var scrollToInfoPending = false
@@ -289,6 +290,8 @@ class DeviceInfoActivity : Activity() {
         pendingAdbWifiEnable = false
         lockdownArmed = false
         headerTapCount = 0
+        easterEggToast?.cancel()
+        easterEggToast = null
         clearEasterEggOverlay()
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
@@ -1027,11 +1030,9 @@ class DeviceInfoActivity : Activity() {
         when {
             remaining in 1..2 -> {
                 headerView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                Toast.makeText(
-                    this,
+                showEasterEggToast(
                     resources.getQuantityString(R.plurals.easter_egg_countdown, remaining, remaining),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                )
             }
             remaining <= 0 -> {
                 headerTapCount = 0
@@ -1044,7 +1045,7 @@ class DeviceInfoActivity : Activity() {
                     AppTheme.CYBERPUNK -> R.string.easter_egg_cyberpunk
                     AppTheme.DEFAULT -> R.string.easter_egg_default
                 }
-                Toast.makeText(this, msgRes, Toast.LENGTH_SHORT).show()
+                showEasterEggToast(getString(msgRes))
                 val animScale = Settings.Global.getFloat(
                     contentResolver,
                     Settings.Global.ANIMATOR_DURATION_SCALE,
@@ -1055,6 +1056,11 @@ class DeviceInfoActivity : Activity() {
                 }
             }
         }
+    }
+
+    private fun showEasterEggToast(message: String) {
+        easterEggToast?.cancel()
+        easterEggToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
     }
 
     private fun showEasterEggOverlay(theme: AppTheme) {
