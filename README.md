@@ -130,7 +130,7 @@ WatchDevTools/
 │       ├── main/
 │       │   ├── AndroidManifest.xml      # Permissions, activities, Wear OS tile service
 │       │   ├── kotlin/com/fredapp/watchdevtools/
-│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 5 diagnostic cards)
+│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 6 diagnostic cards)
 │       │   │   ├── DevOptionsTileService.kt   # Material 3 Wear OS tile + LoadAction toggles
 │       │   │   ├── DevSettings.kt             # Themes, palettes, Settings.Global snapshot & toggles
 │       │   │   ├── FormatUtils.kt             # Pure formatters (battery, MAC, uptime, sensors, ~dB)
@@ -142,7 +142,8 @@ WatchDevTools/
 │       │       ├── drawable/            # Vector icons & tile preview
 │       │       ├── mipmap-anydpi/       # Adaptive launcher icon
 │       │       ├── values/strings.xml   # English strings
-│       │       └── values-fr/strings.xml# French strings
+│       │       ├── values-fr/strings.xml# French strings
+│       │       └── xml/data_extraction_rules.xml # Disables cloud backup & device transfer
 │       └── test/kotlin/com/fredapp/watchdevtools/
 │           ├── FormatUtilsTest.kt       # Unit tests for pure formatting & math helpers
 │           └── SupportedSettingsActionTest.kt # Unit tests for Settings action allowlist
@@ -173,7 +174,7 @@ WatchDevTools/
 ## Package
 
 - **Application ID:** `com.fredapp.watchdevtools`
-- **Version:** 1.0.0
+- **Version:** 1.1.0
 - **Namespace:** `com.fredapp.watchdevtools`
 
 ## License

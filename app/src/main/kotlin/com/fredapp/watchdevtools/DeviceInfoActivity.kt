@@ -425,6 +425,9 @@ class DeviceInfoActivity : Activity() {
         if (!scrollToInfoPending && savedScrollY > 0) {
             scrollView.post { scrollView.scrollTo(0, savedScrollY) }
         }
+        if (currentFocus == null) {
+            scrollView.requestFocus()
+        }
     }
 
     private fun applyChromeTheme() {
@@ -1008,21 +1011,28 @@ class DeviceInfoActivity : Activity() {
     }
 
     private fun readWifiInfo(caps: NetworkCapabilities?): WifiInfo? {
-        liveWifiInfo?.let { return it }
+        val isWifiTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        if (isWifiTransport) {
+            liveWifiInfo?.let { return it }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val info = caps?.transportInfo as? WifiInfo
             if (info != null) return info
         }
+        if (!isWifiTransport && caps != null) return null
         @Suppress("DEPRECATION")
         return applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
     }
 
     private fun resolveWifiSsid(caps: NetworkCapabilities?, wifiInfo: WifiInfo?): String? {
-        extractSsid(liveWifiInfo)?.let { return it }
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+            extractSsid(liveWifiInfo)?.let { return it }
+        }
         extractSsid(wifiInfo)?.let { return it }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             extractSsid(caps?.transportInfo as? WifiInfo)?.let { return it }
         }
+        if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
         @Suppress("DEPRECATION")
         val legacyInfo = applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
         return extractSsid(legacyInfo)
@@ -1097,6 +1107,7 @@ class DeviceInfoActivity : Activity() {
     }
 
     private fun unregisterWifiCallback() {
+        liveWifiInfo = null
         val callback = wifiCallback ?: return
         wifiCallback = null
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback)
@@ -1137,7 +1148,8 @@ class DeviceInfoActivity : Activity() {
                 val next = extractBatterySnapshot(intent)
                 val now = SystemClock.elapsedRealtime()
                 val majorChange = next.hasMajorChangeFrom(displayedBattery)
-                val detailDue = next != displayedBattery &&
+                val detailDue = !soundMeter.isRunning &&
+                    next != displayedBattery &&
                     now - lastBatteryRefreshMs >= BATTERY_DETAIL_REFRESH_MS
                 if (majorChange || detailDue) {
                     scheduleRefresh()
