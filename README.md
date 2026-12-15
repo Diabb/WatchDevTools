@@ -4,23 +4,25 @@ Quick-access Wear OS app & tile for developer settings, 1-tap Wireless debugging
 
 ## Features
 
-- **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or Galaxy Watch button double-press) with live 1-tap toggles, Wi-Fi/Bluetooth/Developer options shortcuts, and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
-- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus toggle ADB USB (`adb_enabled`), cycle system animation scales (`1x` / `0.5x` / `0x`), or trigger a 1-tap **Lockdown** (disables ADB Wi-Fi + ADB USB and resets animations to `1x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; highlights active toggles, displays the watch's local IPv4 address when ADB Wi-Fi is on (hide the app badge and the tile header with the **Header IP** row in the ADB card) or shows battery % in the tile header when below 20% and IPv4 is not displayed, and automatically falls back to opening Developer options if the permission is not granted
-- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons adopt Material 3 filled colors when active and tonal surface colors when inactive; tapping outside a button refreshes the tile on demand
-- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, keeps the screen on while open, scrollable via the rotating bezel, preserves scroll position on live refreshes, long-press any diagnostic row to copy its value) showing:
-  - **Network**: active transport, Internet reachability (validated / captive portal), VPN status, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP proxy (when configured), Wi-Fi RSSI/link speed/band + channel, and MAC address (displays `Hidden (Android 11+)` when masked by Android privacy restrictions, with an **About (MAC)** shortcut to system settings)
-  - **ADB**: `ADB Wi-Fi`, `ADB` (1-tap toggle), `Stay awake`, `Animations`, `WRITE_SECURE_SETTINGS` grant status, **Header IP** toggle, and 1-tap **Lockdown**
-  - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), health, temperature, voltage, and charge counter (mAh, when supported) (live-updated from `ACTION_BATTERY_CHANGED` broadcasts, only when displayed metrics change)
-  - **Memory**: available/total RAM and internal storage
-  - **System**: model, Android/API version, security patch, build, supported ABIs, kernel release, app version, display (resolution/DPI/shape), uptime, and boot count
-- **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings
+- **App + Tile Access** - Launches directly as **DevTools** from the watch app drawer (or Galaxy Watch button double-press) with a compact 3-column row of live 1-tap toggles (`ADB`, `Awake`, `Animations`), Wi-Fi/Bluetooth/Developer options shortcuts, and scrollable diagnostic cards (`DeviceInfoActivity`), or via the Material 3 Wear OS tile
+- **ADB Wi-Fi, Stay Awake & Animations 1-Tap Toggles** - Toggle Wireless debugging (`adb_wifi_enabled`) and Stay awake while charging (`stay_on_while_plugged_in`) from the app or tile (`LoadAction`), plus toggle ADB USB (`adb_enabled`), cycle system animation scales (`1x` / `0.5x` / `0x`), or trigger a 1-tap **Lockdown** (disables ADB Wi-Fi + ADB USB and resets animations to `1x`) from the app, after granting `WRITE_SECURE_SETTINGS` once via ADB; displays the watch's local IPv4 address when ADB Wi-Fi is on (toggleable via **Header IP** in the **App** card) or battery % in the tile header when below 20%, and automatically falls back to Developer options if the permission is not granted
+- **Live Wi-Fi & Bluetooth Indicators** - Wi-Fi and Bluetooth shortcut buttons adopt active colors when enabled and tonal surface colors when inactive; tapping outside a button refreshes the tile on demand
+- **Technical Device Info (`Info` / `Infos`)** - Opens a pure-black AMOLED diagnostic screen (`DeviceInfoActivity`, scrollable via the rotating bezel, preserves scroll position on live refreshes, long-press any read-only row to copy its value) organized into 6 cards:
+  - **Network**: active transport, Internet reachability (validated / captive portal), VPN status, Wi-Fi SSID (when location permission & location services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP proxy (when configured), Wi-Fi RSSI / link speed / band + channel, and MAC address (when exposed by the OS)
+  - **ADB**: `ADB USB` (1-tap toggle), `WRITE_SECURE_SETTINGS` grant status, and 1-tap **Lockdown** (two-tap confirmation)
+  - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), health, temperature, **Thermal** throttling status + headroom (`PowerManager`), voltage, and charge counter (mAh, when supported) — live-updated from `ACTION_BATTERY_CHANGED` broadcasts
+  - **System**: available/total RAM and internal storage, model, Android/API version, security patch, uptime, and a collapsible **Details** section (build, supported ABIs, kernel release, display resolution/DPI/shape, boot count)
+  - **Sensors**: on-demand ambient sound meter (`~dB` + peak + live bar via `AudioRecord`, stopped automatically in `onPause()`) and collapsible list of all hardware/OEM sensors (`SensorManager`) with power draw and wake-up flags
+  - **App**: theme switcher (**Default** / **Matrix** with live Matrix rain background / **Cyberpunk**, also cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, and app version
+- **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and Bluetooth settings, plus compact **Refresh** and **About** bottom buttons
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
 
 ## Permissions
 
 - `ACCESS_NETWORK_STATE` & `ACCESS_WIFI_STATE`: read-only local network diagnostics (no `INTERNET` permission, zero network calls)
 - `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` *(optional)*: requested on demand only when tapping the `SSID` row in `DeviceInfoActivity` to read the connected Wi-Fi network name (Android requires location permission + Location enabled to unmask SSID)
-- `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap `ADB Wi-Fi` and `Stay awake` toggling; never prompts at runtime and falls back cleanly if omitted
+- `RECORD_AUDIO` *(optional)*: requested on demand only when tapping **Mic → Measure (~dB)** in the **Sensors** card; audio is processed in memory for RMS dB estimation only (never saved or transmitted) and released immediately on stop or `onPause()`
+- `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap `ADB Wi-Fi`, `ADB USB`, `Stay awake`, and `Animations` toggling; never prompts at runtime and falls back cleanly if omitted
 
 ## Installation
 

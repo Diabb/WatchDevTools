@@ -14,8 +14,9 @@
     <string name="info_section_adb">ADB</string>
     <string name="info_section_battery">Batterie</string>
     <string name="info_section_system">Système</string>
+    <string name="info_section_app">App</string>
     <string name="info_btn_refresh">Actualiser</string>
-    <string name="info_btn_about">À propos (MAC)</string>
+    <string name="info_btn_about">À propos</string>
     <string name="info_ssid_grant_location">Toucher (localisation requise)</string>
     <string name="info_ssid_location_off">Localisation désactivée</string>
     <string name="info_none">Aucun</string>
@@ -113,4 +114,7 @@
     <string name="info_sound_stop">Arrêter</string>
     <string name="info_sound_listening">Écoute…</string>
     <string name="toast_sound_mic_busy">Micro indisponible</string>
+    <string name="info_label_details">Détails</string>
+    <string name="info_details_show">Afficher</string>
+    <string name="info_details_hide">Masquer</string>
 </resources>

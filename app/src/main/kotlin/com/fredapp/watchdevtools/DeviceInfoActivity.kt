@@ -73,7 +73,7 @@ private const val RIPPLE_COLOR = 0x33FFFFFF
 /**
  * Main Wear OS app screen combining live 1-tap developer controls (`ADB Wi-Fi`,
  * `Stay awake`, `Animations`, Wi-Fi/Bluetooth/Developer options shortcuts) with scrollable
- * AMOLED technical diagnostic cards (network, ADB flags, battery, memory, system).
+ * AMOLED technical diagnostic cards (network, ADB flags, battery, system, sensors, app).
  */
 class DeviceInfoActivity : Activity() {
 
@@ -114,6 +114,7 @@ class DeviceInfoActivity : Activity() {
     private var soundMeterValueView: TextView? = null
     private var soundMeterFillView: View? = null
     private var soundMeterFillDrawable: GradientDrawable? = null
+    private var systemDetailsExpanded = false
     private var sensorsExpanded = false
     private val allSensors: List<Sensor> by lazy {
         getSystemService(SensorManager::class.java)
@@ -267,11 +268,11 @@ class DeviceInfoActivity : Activity() {
         root.addView(contentContainer)
 
         val actions = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             setPadding(
-                dp(if (isRound) 14 else 4),
+                dp(if (isRound) 4 else 0),
                 dp(6),
-                dp(if (isRound) 14 else 4),
+                dp(if (isRound) 4 else 0),
                 dp(4),
             )
             layoutParams = LinearLayout.LayoutParams(
@@ -279,11 +280,21 @@ class DeviceInfoActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        refreshButton = actionButton(getString(R.string.info_btn_refresh), palette.btnPrimaryBg, palette.btnPrimaryFg) {
+        refreshButton = actionButton(
+            label = getString(R.string.info_btn_refresh),
+            bgColor = palette.btnPrimaryBg,
+            fgColor = palette.btnPrimaryFg,
+            endMarginDp = 6,
+        ) {
             refresh()
         }
         actions.addView(refreshButton)
-        aboutButton = actionButton(getString(R.string.info_btn_about), palette.btnSecondaryBg, palette.btnSecondaryFg) {
+        aboutButton = actionButton(
+            label = getString(R.string.info_btn_about),
+            bgColor = palette.btnSecondaryBg,
+            fgColor = palette.btnSecondaryFg,
+            endMarginDp = 0,
+        ) {
             openSettings(Settings.ACTION_DEVICE_INFO_SETTINGS)
         }
         actions.addView(aboutButton)
@@ -407,8 +418,9 @@ class DeviceInfoActivity : Activity() {
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
         renderAdbCard(flags, onText, offText)
         renderBatteryCard(none)
-        renderSystemCard(none, flags.theme)
+        renderSystemCard()
         renderSensorsCard(none)
+        renderAppCard(flags, none, onText, offText)
 
         if (!scrollToInfoPending && savedScrollY > 0) {
             scrollView.post { scrollView.scrollTo(0, savedScrollY) }
@@ -429,9 +441,9 @@ class DeviceInfoActivity : Activity() {
             setStroke(dp(1), palette.badgeStroke)
         }
         refreshButton.setTextColor(palette.btnPrimaryFg)
-        refreshButton.background = rippleBackground(palette.btnPrimaryBg, cornerRadiusDp = 24)
+        refreshButton.background = rippleBackground(palette.btnPrimaryBg, cornerRadiusDp = 20)
         aboutButton.setTextColor(palette.btnSecondaryFg)
-        aboutButton.background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 24)
+        aboutButton.background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 20)
     }
 
     private fun renderQuickControls(
@@ -622,20 +634,20 @@ class DeviceInfoActivity : Activity() {
         // populating non-location metrics (rssi, linkSpeed, frequency).
         if (hasWifiMetrics) {
             if (wifiInfo.rssi in -126..-1) {
-                addRow("RSSI", "${wifiInfo.rssi} dBm")
+                addRow("RSSI", "${wifiInfo.rssi}\u00A0dBm")
             }
             if (wifiInfo.linkSpeed > 0) {
-                addRow(getString(R.string.info_label_link), "${wifiInfo.linkSpeed} Mbps")
+                addRow(getString(R.string.info_label_link), "${wifiInfo.linkSpeed}\u00A0Mbps")
             }
             if (wifiInfo.frequency > 0) {
                 val band = when {
-                    wifiInfo.frequency >= 5925 -> "6 GHz"
-                    wifiInfo.frequency >= 4900 -> "5 GHz"
-                    else -> "2.4 GHz"
+                    wifiInfo.frequency >= 5925 -> "6\u00A0GHz"
+                    wifiInfo.frequency >= 4900 -> "5\u00A0GHz"
+                    else -> "2.4\u00A0GHz"
                 }
                 val channel = wifiFrequencyToChannel(wifiInfo.frequency)
-                val bandDetail = if (channel != null) "$band · ch $channel" else band
-                addRow(getString(R.string.info_label_band), "${wifiInfo.frequency} MHz ($bandDetail)")
+                val bandDetail = if (channel != null) "$band · ch\u00A0$channel" else band
+                addRow(getString(R.string.info_label_band), "${wifiInfo.frequency}\u00A0MHz ($bandDetail)")
             }
         }
         netAddrs.mac?.let { mac ->
@@ -661,15 +673,6 @@ class DeviceInfoActivity : Activity() {
             getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
             valueColor = if (flags.hasSecurePerm) palette.statusPositive else palette.statusWarning,
         )
-        addRow(
-            getString(R.string.info_label_header_ip),
-            if (flags.showIpv4) onText else offText,
-            valueColor = if (flags.showIpv4) palette.statusPositive else palette.statusInactive,
-        ) {
-            toggleShowIpv4()
-            requestTileUpdate()
-            refresh()
-        }
         val lockdownValue = when {
             !flags.needsLockdown -> getString(R.string.info_lockdown_safe)
             lockdownArmed -> getString(R.string.info_lockdown_confirm)
@@ -720,21 +723,21 @@ class DeviceInfoActivity : Activity() {
         }
         addRow(
             getString(R.string.info_label_temp),
-            String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
+            String.format(Locale.US, "%.1f\u00A0°C", battery.tempTenths / 10f),
         )
         renderThermalRow()
         if (battery.voltageMv > 0) {
-            addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
+            addRow(getString(R.string.info_label_voltage), "${battery.voltageMv}\u00A0mV")
         }
         val chargeCounterUah = getSystemService(BatteryManager::class.java)
             ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
             ?: 0
         if (chargeCounterUah >= 1000) {
-            addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000} mAh")
+            addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000}\u00A0mAh")
         }
     }
 
-    private fun renderSystemCard(none: String, theme: AppTheme) {
+    private fun renderSystemCard() {
         startCard(getString(R.string.info_section_system))
         val am = getSystemService(ActivityManager::class.java)
         if (am != null) {
@@ -742,24 +745,73 @@ class DeviceInfoActivity : Activity() {
             am.getMemoryInfo(memInfo)
             val availMb = memInfo.availMem / (1024 * 1024)
             val totalMb = memInfo.totalMem / (1024 * 1024)
-            addRow("RAM", "$availMb / $totalMb MB")
+            addRow("RAM", "$availMb / $totalMb\u00A0MB")
         }
         val stat = StatFs(Environment.getDataDirectory().path)
         val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
         val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
-        addRow(getString(R.string.info_label_storage), String.format(Locale.US, "%.1f / %.1f GB", freeGb, totalGb))
-        val dm = resources.displayMetrics
-        val shape = getString(
-            if (resources.configuration.isScreenRound) R.string.info_screen_round else R.string.info_screen_rect
+        addRow(
+            getString(R.string.info_label_storage),
+            String.format(Locale.US, "%.1f / %.1f\u00A0GB", freeGb, totalGb),
         )
         addRow(getString(R.string.info_label_model), "${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
-        addRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        addRow("Android", "${Build.VERSION.RELEASE} (API\u00A0${Build.VERSION.SDK_INT})")
         addRow(getString(R.string.info_label_patch), Build.VERSION.SECURITY_PATCH, monospace = true)
-        addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true, compactMono = true)
-        if (Build.SUPPORTED_ABIS.isNotEmpty()) {
-            addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true, compactMono = true)
+        addRow(getString(R.string.info_label_uptime), formatUptime(SystemClock.elapsedRealtime()))
+        addRow(
+            getString(R.string.info_label_details),
+            getString(if (systemDetailsExpanded) R.string.info_details_hide else R.string.info_details_show),
+            valueColor = palette.sectionAccent,
+        ) {
+            systemDetailsExpanded = !systemDetailsExpanded
+            refresh()
         }
-        addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true, compactMono = true)
+        if (systemDetailsExpanded) {
+            val dm = resources.displayMetrics
+            val shape = getString(
+                if (resources.configuration.isScreenRound) R.string.info_screen_round else R.string.info_screen_rect
+            )
+            addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true, compactMono = true)
+            if (Build.SUPPORTED_ABIS.isNotEmpty()) {
+                addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true, compactMono = true)
+            }
+            addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true, compactMono = true)
+            addRow(
+                getString(R.string.info_label_display),
+                "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi}\u00A0dpi ($shape)",
+            )
+            val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
+            if (bootCount >= 0) {
+                addRow(getString(R.string.info_label_boots), bootCount.toString())
+            }
+        }
+    }
+
+    private fun renderAppCard(
+        flags: DevFlagsSnapshot,
+        none: String,
+        onText: String,
+        offText: String,
+    ) {
+        startCard(getString(R.string.info_section_app))
+        addRow(
+            getString(R.string.info_label_theme),
+            themeLabel(flags.theme),
+            valueColor = palette.sectionAccent,
+        ) {
+            cycleAppTheme()
+            requestTileUpdate()
+            refresh()
+        }
+        addRow(
+            getString(R.string.info_label_header_ip),
+            if (flags.showIpv4) onText else offText,
+            valueColor = if (flags.showIpv4) palette.statusPositive else palette.statusInactive,
+        ) {
+            toggleShowIpv4()
+            requestTileUpdate()
+            refresh()
+        }
         val versionName = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0)).versionName
@@ -771,24 +823,6 @@ class DeviceInfoActivity : Activity() {
             null
         }
         addRow(getString(R.string.info_label_version), versionName ?: none)
-        addRow(
-            getString(R.string.info_label_theme),
-            themeLabel(theme),
-            valueColor = palette.sectionAccent,
-        ) {
-            cycleAppTheme()
-            requestTileUpdate()
-            refresh()
-        }
-        addRow(
-            getString(R.string.info_label_display),
-            "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi} dpi ($shape)",
-        )
-        addRow(getString(R.string.info_label_uptime), formatUptime(SystemClock.elapsedRealtime()))
-        val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
-        if (bootCount >= 0) {
-            addRow(getString(R.string.info_label_boots), bootCount.toString())
-        }
     }
 
     private fun renderThermalRow() {
@@ -1573,22 +1607,30 @@ class DeviceInfoActivity : Activity() {
         label: String,
         bgColor: Int,
         fgColor: Int,
+        endMarginDp: Int,
         onClick: () -> Unit,
     ): Button =
         Button(this).apply {
             text = label
             isAllCaps = false
             gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(40)
+            minimumHeight = dp(40)
             setTextColor(fgColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
-            background = rippleBackground(bgColor, cornerRadiusDp = 24)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rippleBackground(bgColor, cornerRadiusDp = 20)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
             ).apply {
-                topMargin = dp(6)
+                marginEnd = dp(endMarginDp)
             }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
