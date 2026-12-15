@@ -1,0 +1,156 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.fredapp.watchdevtools
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.View
+
+private const val MATRIX_BG_FRAME_MS = 80L
+private const val EASTER_EGG_DURATION_MS = 1_400L
+private const val MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソ7A9F"
+private val MATRIX_GLYPH_STRINGS = Array(MATRIX_GLYPHS.length) { MATRIX_GLYPHS[it].toString() }
+
+/**
+ * Subtle low-FPS (~12.5 fps) Matrix rain drawn behind translucent cards only while the
+ * Matrix theme is active, the Activity is resumed, and system animations are enabled.
+ */
+internal class MatrixRainBackgroundView(context: Context) : View(context) {
+    private val startMs = SystemClock.uptimeMillis()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            11f,
+            resources.displayMetrics,
+        )
+    }
+    private var running = false
+    private val frameTick = Runnable {
+        if (running) invalidate()
+    }
+
+    fun start() {
+        if (running) return
+        running = true
+        invalidate()
+    }
+
+    fun stop() {
+        running = false
+        removeCallbacks(frameTick)
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (!running) return
+        val elapsed = SystemClock.uptimeMillis() - startMs
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        val cols = 11
+        val colW = w / cols
+        val step = paint.textSize * 1.25f
+        val cycleH = h + step * 6
+        val tick = (elapsed / 120L).toInt()
+        for (c in 0 until cols) {
+            val speed = 0.085f + (c * 29 % 7) * 0.015f
+            val headY = ((elapsed * speed + c * 91f) % cycleH) - step * 2
+            for (t in 0..4) {
+                val y = headY - t * step
+                if (y < -step || y > h + step) continue
+                val glyphIdx = (tick + c * 5 + t * 11) and 0x1F
+                val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
+                paint.color = if (t == 0) 0xFF98FFAD.toInt() else 0xFF00E676.toInt()
+                paint.alpha = if (t == 0) 118 else (84 - t * 16).coerceAtLeast(18)
+                canvas.drawText(ch, c * colW + colW * 0.25f, y, paint)
+            }
+        }
+        postDelayed(frameTick, MATRIX_BG_FRAME_MS)
+    }
+}
+
+/**
+ * One-shot non-interactive Canvas burst (1.4 s) allocated only on 7-tap Easter egg unlock
+ * and detached immediately on finish so idle CPU/RAM cost stays zero.
+ */
+@SuppressLint("ViewConstructor")
+internal class EasterEggOverlayView(
+    context: Context,
+    private val theme: AppTheme,
+    private val onFinished: () -> Unit,
+) : View(context) {
+    private val startMs = SystemClock.uptimeMillis()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            13f,
+            resources.displayMetrics,
+        )
+    }
+    private var stopped = false
+
+    fun stop() {
+        stopped = true
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (stopped) return
+        val elapsed = SystemClock.uptimeMillis() - startMs
+        if (elapsed >= EASTER_EGG_DURATION_MS) {
+            stopped = true
+            post(onFinished)
+            return
+        }
+        val progress = elapsed.toFloat() / EASTER_EGG_DURATION_MS
+        val alphaScale = if (progress > 0.7f) (1f - progress) / 0.3f else 1f
+        val w = width.toFloat()
+        val h = height.toFloat()
+
+        if (theme == AppTheme.MATRIX) {
+            val cols = 14
+            val colW = w / cols
+            val step = paint.textSize * 1.15f
+            for (c in 0 until cols) {
+                val speed = 0.7f + (c * 37 % 10) * 0.08f
+                val headY = ((elapsed * 0.42f * speed + c * 67f) % (h + step * 6)) - step * 2
+                for (t in 0..5) {
+                    val y = headY - t * step
+                    if (y < -step || y > h + step) continue
+                    val glyphIdx = ((elapsed / 70L).toInt() + c * 7 + t * 13) and 0x1F
+                    val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
+                    paint.color = if (t == 0) 0xFFD7FFE2.toInt() else 0xFF00E676.toInt()
+                    paint.alpha = (((1f - t / 6f) * 210f) * alphaScale).toInt().coerceIn(0, 255)
+                    canvas.drawText(ch, c * colW + colW * 0.2f, y, paint)
+                }
+            }
+        } else {
+            val tick = (elapsed / 60L).toInt()
+            val colors = intArrayOf(0xFF00F0FF.toInt(), 0xFFFF2A85.toInt(), 0xFFFFE600.toInt())
+            for (i in 0 until 8) {
+                val seed = tick * 31 + i * 17
+                val y = ((seed * 53) % height.coerceAtLeast(1)).toFloat()
+                val barH = (4 + (seed % 10)).toFloat()
+                val x = ((seed * 29) % (width / 2).coerceAtLeast(1)).toFloat()
+                val barW = w * (0.35f + (seed % 5) * 0.12f)
+                paint.color = colors[i % colors.size]
+                paint.alpha = (165f * alphaScale).toInt().coerceIn(0, 255)
+                canvas.drawRect(x, y, (x + barW).coerceAtMost(w), y + barH, paint)
+            }
+        }
+        postInvalidateOnAnimation()
+    }
+}

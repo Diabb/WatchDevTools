@@ -14,7 +14,6 @@
     <string name="info_section_adb">ADB</string>
     <string name="info_section_battery">Battery</string>
     <string name="info_section_system">System</string>
-    <string name="info_section_memory">Memory</string>
     <string name="info_btn_refresh">Refresh</string>
     <string name="info_btn_about">About (MAC)</string>
     <string name="info_ssid_grant_location">Tap to allow location</string>
@@ -102,4 +101,15 @@
     <string name="info_label_list">List</string>
     <string name="info_sensors_show">Show all</string>
     <string name="info_sensors_hide">Hide list</string>
+    <string name="info_label_thermal">Thermal</string>
+    <string name="info_thermal_none">Normal</string>
+    <string name="info_thermal_light">Light</string>
+    <string name="info_thermal_moderate">Moderate</string>
+    <string name="info_thermal_severe">Severe</string>
+    <string name="info_thermal_critical">Critical</string>
+    <string name="info_label_mic">Mic</string>
+    <string name="info_sound_start">Measure (~dB)</string>
+    <string name="info_sound_stop">Stop</string>
+    <string name="info_sound_listening">Listening…</string>
+    <string name="toast_sound_mic_busy">Microphone unavailable</string>
 </resources>
