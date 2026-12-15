@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val SOUND_SAMPLE_RATE_HZ = 16_000
 private const val SOUND_CHUNK_MS = 150
@@ -23,9 +24,13 @@ internal class SoundMeter(
     private val onSample: (db: Double, peakDb: Double) -> Unit,
     private val onUnavailable: () -> Unit,
 ) {
-    @Volatile
-    var isRunning: Boolean = false
-        private set
+    private val recorderLock = Any()
+    private var activeRecorder: AudioRecord? = null
+    private var currentSession: AtomicBoolean? = null
+    private var workerThread: Thread? = null
+
+    val isRunning: Boolean
+        get() = currentSession?.get() == true
 
     var lastDb: Double = 0.0
         private set
@@ -36,30 +41,30 @@ internal class SoundMeter(
     var hasSample: Boolean = false
         private set
 
-    private var workerThread: Thread? = null
-
     @SuppressLint("MissingPermission")
     fun start() {
         if (isRunning) return
         val previousThread = workerThread
-        isRunning = true
+        val sessionRunning = AtomicBoolean(true)
+        currentSession = sessionRunning
         lastDb = 0.0
         peakDb = 0.0
         hasSample = false
 
         val worker = Thread({
             try {
-                previousThread?.join(250)
+                previousThread?.join(500)
             } catch (_: InterruptedException) {
                 return@Thread
             }
+            if (!sessionRunning.get()) return@Thread
             val minBuf = AudioRecord.getMinBufferSize(
                 SOUND_SAMPLE_RATE_HZ,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
             )
             if (minBuf <= 0) {
-                failUnavailable()
+                failUnavailable(sessionRunning)
                 return@Thread
             }
             val chunkSamples = SOUND_SAMPLE_RATE_HZ * SOUND_CHUNK_MS / 1000
@@ -74,17 +79,21 @@ internal class SoundMeter(
                     bufferBytes,
                 )
                 if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    failUnavailable()
+                    failUnavailable(sessionRunning)
                     return@Thread
                 }
-                recorder.startRecording()
+                synchronized(recorderLock) {
+                    if (!sessionRunning.get()) return@Thread
+                    activeRecorder = recorder
+                    recorder.startRecording()
+                }
                 val samples = ShortArray(chunkSamples)
                 var smoothedDb = Double.NaN
                 var maxDb = 0.0
                 var framesRead = 0
-                while (isRunning) {
+                while (sessionRunning.get()) {
                     val read = recorder.read(samples, 0, samples.size)
-                    if (read <= 0) break
+                    if (read <= 0 || !sessionRunning.get()) break
                     val rawDb = computeSoundDbEstimate(samples, read)
                     framesRead++
                     // Skip the initial mic-open transient before tracking peak level.
@@ -98,7 +107,7 @@ internal class SoundMeter(
                     val uiDb = smoothedDb
                     val uiPeak = maxDb
                     mainHandler.post {
-                        if (!isRunning) return@post
+                        if (!sessionRunning.get()) return@post
                         lastDb = uiDb
                         peakDb = uiPeak
                         hasSample = true
@@ -106,18 +115,23 @@ internal class SoundMeter(
                     }
                 }
             } catch (_: SecurityException) {
-                failUnavailable()
+                failUnavailable(sessionRunning)
             } catch (_: IllegalStateException) {
-                failUnavailable()
+                failUnavailable(sessionRunning)
             } finally {
-                try {
-                    if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                        recorder.stop()
+                synchronized(recorderLock) {
+                    if (activeRecorder === recorder) {
+                        activeRecorder = null
                     }
-                } catch (_: IllegalStateException) {
-                    // Recorder may already be stopped by the audio HAL on error.
+                    try {
+                        if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                            recorder.stop()
+                        }
+                    } catch (_: IllegalStateException) {
+                        // Recorder may already be stopped by stop() or the audio HAL.
+                    }
+                    recorder?.release()
                 }
-                recorder?.release()
             }
         }, "wdt-db-meter").apply {
             isDaemon = true
@@ -127,11 +141,28 @@ internal class SoundMeter(
     }
 
     fun stop() {
-        isRunning = false
+        currentSession?.set(false)
+        currentSession = null
+        // Calling stop() on an active AudioRecord immediately unblocks a blocking read().
+        synchronized(recorderLock) {
+            val rec = activeRecorder
+            if (rec != null && rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                try {
+                    rec.stop()
+                } catch (_: IllegalStateException) {
+                    // Recorder may already be stopped or released.
+                }
+            }
+        }
     }
 
-    private fun failUnavailable() {
-        isRunning = false
-        mainHandler.post(onUnavailable)
+    private fun failUnavailable(sessionRunning: AtomicBoolean) {
+        if (!sessionRunning.compareAndSet(true, false)) return
+        mainHandler.post {
+            if (currentSession === sessionRunning) {
+                currentSession = null
+            }
+            onUnavailable()
+        }
     }
 }
