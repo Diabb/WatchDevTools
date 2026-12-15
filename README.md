@@ -33,7 +33,7 @@ Install it on a Wear OS watch with wireless debugging:
 ```bash
 adb pair WATCH_IP:PAIRING_PORT
 adb connect WATCH_IP:DEBUG_PORT
-adb install -r WatchDevTools-1.0.apk
+adb install -r WatchDevTools-1.1.0.apk
 ```
 
 Optional: enable 1-tap `ADB Wi-Fi` and `Stay awake` toggling by granting `WRITE_SECURE_SETTINGS` once (persists across reboots):
