@@ -52,6 +52,15 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            // Debug-only coroutines probes and bundled LICENSE.txt notices are not needed at runtime
+            excludes += "/DebugProbesKt.bin"
+            excludes += "META-INF/**/LICENSE.txt"
+            excludes += "META-INF/**/LICENSE.md"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

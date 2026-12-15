@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">DevTools</string>
     <string name="launcher_label">Dev options</string>
     <string name="tile_label">Dev options</string>
@@ -54,10 +54,6 @@
     <string name="info_animations_custom">Custom</string>
     <string name="info_label_header_ip">Header IP</string>
     <string name="info_label_version">Version</string>
-    <string name="info_label_internet">Internet</string>
-    <string name="info_internet_ok">OK</string>
-    <string name="info_internet_no">No</string>
-    <string name="info_internet_captive">Captive portal</string>
     <string name="info_label_private_dns">Private DNS</string>
     <string name="info_private_dns_auto">Auto</string>
     <string name="info_label_health">Health</string>
@@ -71,9 +67,6 @@
     <string name="info_plugged_usb">USB</string>
     <string name="info_plugged_wireless">Wireless</string>
     <string name="info_plugged_dock">Dock</string>
-    <string name="info_label_adb_usb">ADB USB</string>
-    <string name="toast_adb_usb_on">ADB debugging ON</string>
-    <string name="toast_adb_usb_off">ADB debugging OFF</string>
     <string name="info_label_lockdown">Lockdown</string>
     <string name="info_lockdown_action">ADB off + 1x</string>
     <string name="info_lockdown_confirm">Tap again to confirm</string>
@@ -98,10 +91,6 @@
     <string name="easter_egg_cyberpunk">Wake up, Samurai.</string>
     <string name="easter_egg_default">Back to reality.</string>
     <string name="info_section_sensors">Sensors</string>
-    <string name="info_label_total">Total</string>
-    <string name="info_label_list">List</string>
-    <string name="info_sensors_show">Show all</string>
-    <string name="info_sensors_hide">Hide list</string>
     <string name="info_label_thermal">Thermal</string>
     <string name="info_thermal_none">Normal</string>
     <string name="info_thermal_light">Light</string>
@@ -116,4 +105,31 @@
     <string name="info_label_details">Details</string>
     <string name="info_details_show">Show</string>
     <string name="info_details_hide">Hide</string>
+    <string name="info_label_current">Current</string>
+    <string name="info_label_power_save">Power saver</string>
+    <string name="info_label_soc">SoC</string>
+    <plurals name="info_cores_count">
+        <item quantity="one">%1$d core</item>
+        <item quantity="other">%1$d cores</item>
+    </plurals>
+    <string name="info_label_gpu">GPU</string>
+    <string name="info_label_font_timeout">Font / Sleep</string>
+    <string name="info_label_nfc">NFC</string>
+    <string name="info_label_keystore">Keystore</string>
+    <string name="info_label_live_sensors">Live</string>
+    <string name="info_live_start">Start</string>
+    <string name="info_live_stop">Stop</string>
+    <string name="info_live_waiting">Reading…</string>
+    <string name="info_label_barometer">Baro</string>
+    <string name="info_label_light">Light</string>
+    <string name="info_label_compass">Compass</string>
+    <string name="info_label_wrist">Wrist</string>
+    <string name="info_wrist_on">On wrist</string>
+    <string name="info_wrist_off">Off body</string>
+    <string name="info_label_accel">Accel</string>
+    <string name="info_label_cache">Cache</string>
+    <string name="info_cache_clear">Clear</string>
+    <string name="toast_cache_cleared">Cache cleared</string>
+    <string name="info_label_gyro">Gyro</string>
+    <string name="info_label_steps">Steps</string>
 </resources>

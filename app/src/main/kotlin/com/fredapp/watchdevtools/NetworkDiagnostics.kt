@@ -24,8 +24,8 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     var linkIpv4: String? = null
     var linkGlobalIpv6: String? = null
     var linkLocalIpv6: String? = null
-    // Android 11+ restricts NetworkInterface without INTERNET; LinkProperties
-    // exposes the active interface addresses under ACCESS_NETWORK_STATE.
+    // LinkProperties exposes the active interface addresses under ACCESS_NETWORK_STATE;
+    // NetworkInterface hardwareAddress is redacted for non-privileged apps on API 30+.
     linkProps?.linkAddresses?.forEach { linkAddr ->
         val addr = linkAddr.address
         if (addr.isLoopbackAddress) return@forEach

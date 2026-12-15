@@ -32,6 +32,7 @@ import android.net.NetworkRequest
 import android.net.Uri
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
+import android.nfc.NfcManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -98,6 +99,10 @@ class DeviceInfoActivity : Activity() {
     private val hasMicrophone: Boolean by lazy {
         packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
     }
+    private val hasNfc: Boolean by lazy {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
+    }
+    private val hardwareFeatures: HardwareFeatureSummary by lazy { readHardwareFeatureSummary() }
     private val soundMeter: SoundMeter by lazy {
         SoundMeter(
             mainHandler = mainHandler,
@@ -114,20 +119,23 @@ class DeviceInfoActivity : Activity() {
     private var soundMeterValueView: TextView? = null
     private var soundMeterFillView: View? = null
     private var soundMeterFillDrawable: GradientDrawable? = null
-    private var systemDetailsExpanded = false
-    private var sensorsExpanded = false
-    private val allSensors: List<Sensor> by lazy {
-        getSystemService(SensorManager::class.java)
-            ?.getSensorList(Sensor.TYPE_ALL)
-            ?.sortedWith(
-                compareBy<Sensor>(
-                    { it.type >= Sensor.TYPE_DEVICE_PRIVATE_BASE },
-                    { if (it.type < Sensor.TYPE_DEVICE_PRIVATE_BASE) it.type else Int.MAX_VALUE },
-                    { it.name.lowercase(Locale.US) },
-                )
-            )
-            .orEmpty()
+    private val liveSensors: LiveSensorsMonitor by lazy {
+        LiveSensorsMonitor(
+            sensorManager = getSystemService(SensorManager::class.java),
+            mainHandler = mainHandler,
+            onUpdate = { snapshot ->
+                if (isResumed) updateLiveSensorsUi(snapshot)
+            },
+        )
     }
+    private var liveBaroView: TextView? = null
+    private var liveLightView: TextView? = null
+    private var liveCompassView: TextView? = null
+    private var liveWristView: TextView? = null
+    private var liveAccelView: TextView? = null
+    private var liveGyroView: TextView? = null
+    private var liveStepsView: TextView? = null
+    private var systemDetailsExpanded = false
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile
@@ -345,6 +353,7 @@ class DeviceInfoActivity : Activity() {
         clearEasterEggOverlay()
         stopMatrixBackground()
         stopSoundMeter()
+        stopLiveSensors()
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.removeCallbacks(disarmLockdownRunnable)
@@ -382,6 +391,7 @@ class DeviceInfoActivity : Activity() {
         soundMeterValueView = null
         soundMeterFillView = null
         soundMeterFillDrawable = null
+        clearLiveSensorViews()
 
         val none = getString(R.string.info_none)
         val onText = getString(R.string.status_on)
@@ -416,9 +426,9 @@ class DeviceInfoActivity : Activity() {
 
         renderQuickControls(flags, onText, offText, animScaleLabel)
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
-        renderAdbCard(flags, onText, offText)
-        renderBatteryCard(none)
-        renderSystemCard()
+        renderAdbCard(flags, onText, offText, netAddrs)
+        renderBatteryCard(none, onText)
+        renderSystemCard(onText, offText)
         renderSensorsCard(none)
         renderAppCard(flags, none, onText, offText)
 
@@ -570,18 +580,8 @@ class DeviceInfoActivity : Activity() {
         displayedWifiConnected = isWifiConnected
 
         addRow(getString(R.string.info_label_transport), transport)
-        if (caps != null) {
-            val isCaptivePortal = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
-            val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            val (internetText, internetColor) = when {
-                isCaptivePortal -> getString(R.string.info_internet_captive) to palette.statusWarning
-                isValidated -> getString(R.string.info_internet_ok) to palette.statusPositive
-                else -> getString(R.string.info_internet_no) to palette.statusWarning
-            }
-            addRow(getString(R.string.info_label_internet), internetText, valueColor = internetColor)
-            if (hasVpn && transport != "VPN") {
-                addRow("VPN", onText, valueColor = palette.statusPositive)
-            }
+        if (caps != null && hasVpn && transport != "VPN") {
+            addRow("VPN", onText, valueColor = palette.statusPositive)
         }
         if (isWifiConnected) {
             val hasFineLocation =
@@ -662,15 +662,9 @@ class DeviceInfoActivity : Activity() {
         flags: DevFlagsSnapshot,
         onText: String,
         offText: String,
+        netAddrs: NetworkAddresses,
     ) {
         startCard(getString(R.string.info_section_adb))
-        addRow(
-            getString(R.string.info_label_adb_usb),
-            if (flags.adbUsb) onText else offText,
-            valueColor = if (flags.adbUsb) palette.statusWarning else palette.statusInactive,
-        ) {
-            toggleAdbUsb()
-        }
         addRow(
             "WRITE_SECURE",
             getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
@@ -689,7 +683,7 @@ class DeviceInfoActivity : Activity() {
         )
     }
 
-    private fun renderBatteryCard(none: String) {
+    private fun renderBatteryCard(none: String, onText: String) {
         startCard(getString(R.string.info_section_battery))
         val batIntent = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val battery = batIntent?.let { extractBatterySnapshot(it) }
@@ -717,6 +711,13 @@ class DeviceInfoActivity : Activity() {
             statusText,
             valueColor = if (battery.isCharging) palette.statusPositive else palette.valuePrimary,
         )
+        if (getSystemService(PowerManager::class.java)?.isPowerSaveMode == true) {
+            addRow(
+                getString(R.string.info_label_power_save),
+                onText,
+                valueColor = palette.statusWarning,
+            )
+        }
         batteryHealthLabel(battery.health)?.let { (healthText, isGood) ->
             addRow(
                 getString(R.string.info_label_health),
@@ -732,15 +733,23 @@ class DeviceInfoActivity : Activity() {
         if (battery.voltageMv > 0) {
             addRow(getString(R.string.info_label_voltage), "${battery.voltageMv}\u00A0mV")
         }
-        val chargeCounterUah = getSystemService(BatteryManager::class.java)
-            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-            ?: 0
+        val bm = getSystemService(BatteryManager::class.java)
+        val currentMa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            ?.let { normalizeBatteryCurrentMa(it) }
+        if (currentMa != null) {
+            addRow(
+                getString(R.string.info_label_current),
+                formatBatteryCurrentMa(currentMa),
+                monospace = true,
+            )
+        }
+        val chargeCounterUah = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0
         if (chargeCounterUah >= 1000) {
             addRow(getString(R.string.info_label_charge), "${chargeCounterUah / 1000}\u00A0mAh")
         }
     }
 
-    private fun renderSystemCard() {
+    private fun renderSystemCard(onText: String, offText: String) {
         startCard(getString(R.string.info_section_system))
         val am = getSystemService(ActivityManager::class.java)
         if (am != null) {
@@ -774,15 +783,63 @@ class DeviceInfoActivity : Activity() {
             val shape = getString(
                 if (resources.configuration.isScreenRound) R.string.info_screen_round else R.string.info_screen_rect
             )
+            val cores = Runtime.getRuntime().availableProcessors()
+            val socName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                Build.SOC_MODEL.isNotBlank() &&
+                Build.SOC_MODEL != Build.UNKNOWN
+            ) {
+                listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL)
+                    .filter { it.isNotBlank() && it != Build.UNKNOWN }
+                    .joinToString(" ")
+            } else {
+                Build.HARDWARE
+            }
+            addRow(
+                getString(R.string.info_label_soc),
+                "$socName · ${resources.getQuantityString(R.plurals.info_cores_count, cores, cores)}",
+            )
+            val gpuParts = buildList {
+                am?.deviceConfigurationInfo?.glEsVersion?.takeIf { it.isNotBlank() }?.let {
+                    add("GLES\u00A0$it")
+                }
+                hardwareFeatures.vulkanVersion?.let { add("Vulkan\u00A0$it") }
+            }
+            if (gpuParts.isNotEmpty()) {
+                addRow(getString(R.string.info_label_gpu), gpuParts.joinToString(" · "))
+            }
             addRow(getString(R.string.info_label_build), Build.DISPLAY, monospace = true, compactMono = true)
             if (Build.SUPPORTED_ABIS.isNotEmpty()) {
                 addRow("ABI", Build.SUPPORTED_ABIS.joinToString(", "), monospace = true, compactMono = true)
             }
             addRow(getString(R.string.info_label_kernel), Os.uname().release, monospace = true, compactMono = true)
-            addRow(
-                getString(R.string.info_label_display),
-                "${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi}\u00A0dpi ($shape)",
-            )
+            val refreshHz = display?.refreshRate?.roundToInt()?.takeIf { it > 0 }
+            val displaySummary = buildString {
+                append("${dm.widthPixels}×${dm.heightPixels} · ${dm.densityDpi}\u00A0dpi")
+                if (refreshHz != null) append(" · $refreshHz\u00A0Hz")
+                append(" ($shape)")
+            }
+            addRow(getString(R.string.info_label_display), displaySummary)
+            val timeoutMs = Settings.System.getInt(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT, -1)
+            val fontScaleText = formatAnimScale(resources.configuration.fontScale)
+            val fontTimeout = if (timeoutMs > 0) {
+                "$fontScaleText · ${formatScreenTimeout(timeoutMs)}"
+            } else {
+                fontScaleText
+            }
+            addRow(getString(R.string.info_label_font_timeout), fontTimeout)
+            if (hasNfc) {
+                val nfcEnabled = getSystemService(NfcManager::class.java)?.defaultAdapter?.isEnabled == true
+                addRow(
+                    getString(R.string.info_label_nfc),
+                    if (nfcEnabled) onText else offText,
+                    valueColor = if (nfcEnabled) palette.statusPositive else palette.statusInactive,
+                ) {
+                    openSettings(Settings.ACTION_NFC_SETTINGS)
+                }
+            }
+            hardwareFeatures.keystoreLabel?.let { ks ->
+                addRow(getString(R.string.info_label_keystore), ks)
+            }
             val bootCount = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, -1)
             if (bootCount >= 0) {
                 addRow(getString(R.string.info_label_boots), bootCount.toString())
@@ -826,6 +883,42 @@ class DeviceInfoActivity : Activity() {
             null
         }
         addRow(getString(R.string.info_label_version), versionName ?: none)
+        val cacheBytes = dirSize(cacheDir) + dirSize(codeCacheDir)
+        addRow(
+            getString(R.string.info_label_cache),
+            "${formatBytes(cacheBytes)} · ${getString(R.string.info_cache_clear)}",
+            valueColor = palette.sectionAccent,
+        ) {
+            clearAppCache()
+        }
+    }
+
+    private fun dirSize(dir: java.io.File?): Long {
+        if (dir == null || !dir.exists()) return 0L
+        var total = 0L
+        val files = dir.listFiles() ?: return 0L
+        for (f in files) {
+            total += if (f.isDirectory) dirSize(f) else f.length()
+        }
+        return total
+    }
+
+    private fun formatBytes(bytes: Long): String =
+        when {
+            bytes >= 1024 * 1024 -> String.format(Locale.US, "%.1f\u00A0MB", bytes / (1024.0 * 1024.0))
+            bytes >= 1024 -> String.format(Locale.US, "%.1f\u00A0kB", bytes / 1024.0)
+            else -> "$bytes\u00A0B"
+        }
+
+    private fun clearAppCache() {
+        try {
+            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            codeCacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            Toast.makeText(this, R.string.toast_cache_cleared, Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            // Cache clear is best-effort
+        }
+        refresh()
     }
 
     private fun renderThermalRow() {
@@ -970,45 +1063,171 @@ class DeviceInfoActivity : Activity() {
     private fun soundLevelFraction(db: Double): Float =
         (db / 100.0).coerceIn(0.02, 1.0).toFloat()
 
-    // Combines the on-demand microphone dB meter with the static hardware sensor table
+    // Combines on-demand mic dB & live sensors with the static hardware sensor table
     // (SensorManager.getSensorList opens no active listeners, so zero idle battery impact).
     private fun renderSensorsCard(none: String) {
         startCard(getString(R.string.info_section_sensors))
         renderSoundMeterRows()
-        val sensors = allSensors
-        if (sensors.isEmpty()) {
-            addRow(getString(R.string.info_label_total), none)
-            return
-        }
-        val stdCount = sensors.count { it.type < Sensor.TYPE_DEVICE_PRIVATE_BASE }
-        val oemCount = sensors.size - stdCount
+        renderLiveSensorsRows()
+    }
+
+    private fun renderLiveSensorsRows() {
+        if (!liveSensors.isAvailable) return
+        val running = liveSensors.isRunning
         addRow(
-            getString(R.string.info_label_total),
-            "${sensors.size} ($stdCount std · $oemCount OEM)",
-        )
-        addRow(
-            getString(R.string.info_label_list),
-            getString(if (sensorsExpanded) R.string.info_sensors_hide else R.string.info_sensors_show),
-            valueColor = palette.sectionAccent,
+            getString(R.string.info_label_live_sensors),
+            getString(if (running) R.string.info_live_stop else R.string.info_live_start),
+            valueColor = if (running) palette.statusWarning else palette.sectionAccent,
         ) {
-            sensorsExpanded = !sensorsExpanded
+            if (liveSensors.isRunning) {
+                stopLiveSensors()
+            } else {
+                liveSensors.start()
+            }
             refresh()
         }
-        if (sensorsExpanded) {
-            for (sensor in sensors) {
-                addRow(
-                    label = formatSensorTypeLabel(sensor.stringType, sensor.type),
-                    value = formatSensorDetails(
-                        name = sensor.name,
-                        vendor = sensor.vendor,
-                        powerMa = sensor.power,
-                        isWakeUp = sensor.isWakeUpSensor,
-                    ),
-                    compactMono = true,
-                )
-            }
+        if (!running) return
+
+        val sm = getSystemService(SensorManager::class.java) ?: return
+        val waiting = getString(R.string.info_live_waiting)
+        if (sm.getDefaultSensor(Sensor.TYPE_PRESSURE) != null) {
+            liveBaroView = addRow(getString(R.string.info_label_barometer), waiting, monospace = true)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_LIGHT) != null) {
+            liveLightView = addRow(getString(R.string.info_label_light), waiting, monospace = true)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
+            sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) != null
+        ) {
+            liveCompassView = addRow(getString(R.string.info_label_compass), waiting, monospace = true)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) != null) {
+            liveWristView = addRow(getString(R.string.info_label_wrist), waiting)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) != null) {
+            liveAccelView = addRow(getString(R.string.info_label_accel), waiting, monospace = true)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null) {
+            liveGyroView = addRow(getString(R.string.info_label_gyro), waiting, monospace = true)
+        }
+        if (sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null) {
+            liveStepsView = addRow(getString(R.string.info_label_steps), waiting, monospace = true)
+        }
+        if (liveSensors.snapshot.hasAnyValue) {
+            updateLiveSensorsUi(liveSensors.snapshot)
         }
     }
+
+    private fun stopLiveSensors() {
+        liveSensors.stop()
+        clearLiveSensorViews()
+    }
+
+    private fun clearLiveSensorViews() {
+        liveBaroView = null
+        liveLightView = null
+        liveCompassView = null
+        liveWristView = null
+        liveAccelView = null
+        liveGyroView = null
+        liveStepsView = null
+    }
+
+    private fun updateLiveSensorsUi(snapshot: LiveSensorSnapshot) {
+        val waiting = getString(R.string.info_live_waiting)
+        liveBaroView?.text = buildRowText(
+            label = getString(R.string.info_label_barometer),
+            value = if (snapshot.pressureHpa != null && snapshot.altitudeMeters != null) {
+                formatBarometerReading(snapshot.pressureHpa, snapshot.altitudeMeters)
+            } else {
+                waiting
+            },
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        liveLightView?.text = buildRowText(
+            label = getString(R.string.info_label_light),
+            value = snapshot.lightLux?.let { String.format(Locale.US, "%.0f\u00A0lux", it) } ?: waiting,
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        liveCompassView?.text = buildRowText(
+            label = getString(R.string.info_label_compass),
+            value = formatCompassReading(snapshot.azimuthDeg, snapshot.magneticUt) ?: waiting,
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        val wristValue = when (snapshot.onWrist) {
+            true -> getString(R.string.info_wrist_on) to palette.statusPositive
+            false -> getString(R.string.info_wrist_off) to palette.statusWarning
+            null -> waiting to palette.valuePrimary
+        }
+        liveWristView?.text = buildRowText(
+            label = getString(R.string.info_label_wrist),
+            value = wristValue.first,
+            valueColor = wristValue.second,
+            monospace = false,
+            compactMono = false,
+            interactive = false,
+        )
+        liveAccelView?.text = buildRowText(
+            label = getString(R.string.info_label_accel),
+            value = snapshot.accelG?.let { String.format(Locale.US, "%.2f\u00A0g", it) } ?: waiting,
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        liveGyroView?.text = buildRowText(
+            label = getString(R.string.info_label_gyro),
+            value = snapshot.gyroDps?.let { String.format(Locale.US, "%.1f\u00A0°/s", it) } ?: waiting,
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        liveStepsView?.text = buildRowText(
+            label = getString(R.string.info_label_steps),
+            value = snapshot.steps?.let { String.format(Locale.US, "%.0f", it) } ?: waiting,
+            valueColor = palette.valuePrimary,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+    }
+
+    private fun readHardwareFeatureSummary(): HardwareFeatureSummary {
+        var vulkanVersion: String? = null
+        var keystoreVersion: Int? = null
+        var hasStrongBox = false
+        for (feature in packageManager.systemAvailableFeatures) {
+            when (feature.name) {
+                PackageManager.FEATURE_VULKAN_HARDWARE_VERSION ->
+                    vulkanVersion = formatVulkanVersion(feature.version)
+                PackageManager.FEATURE_HARDWARE_KEYSTORE ->
+                    keystoreVersion = feature.version
+                PackageManager.FEATURE_STRONGBOX_KEYSTORE ->
+                    hasStrongBox = true
+            }
+        }
+        val keystoreLabel = keystoreVersion?.let { formatKeystoreLabel(it, hasStrongBox) }
+            ?: if (hasStrongBox) "StrongBox" else null
+        return HardwareFeatureSummary(
+            vulkanVersion = vulkanVersion,
+            keystoreLabel = keystoreLabel,
+        )
+    }
+
+    private data class HardwareFeatureSummary(
+        val vulkanVersion: String?,
+        val keystoreLabel: String?,
+    )
 
     private fun readWifiInfo(caps: NetworkCapabilities?): WifiInfo? {
         val isWifiTransport = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
@@ -1149,6 +1368,7 @@ class DeviceInfoActivity : Activity() {
                 val now = SystemClock.elapsedRealtime()
                 val majorChange = next.hasMajorChangeFrom(displayedBattery)
                 val detailDue = !soundMeter.isRunning &&
+                    !liveSensors.isRunning &&
                     next != displayedBattery &&
                     now - lastBatteryRefreshMs >= BATTERY_DETAIL_REFRESH_MS
                 if (majorChange || detailDue) {
@@ -1195,21 +1415,6 @@ class DeviceInfoActivity : Activity() {
             }
         } catch (_: SecurityException) {
             Toast.makeText(this, R.string.toast_adb_wifi_no_perm, Toast.LENGTH_SHORT).show()
-            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-        }
-    }
-
-    private fun toggleAdbUsb() {
-        val toggled = toggleSecureGlobalSetting(
-            key = Settings.Global.ADB_ENABLED,
-            onValue = 1,
-            toastOnRes = R.string.toast_adb_usb_on,
-            toastOffRes = R.string.toast_adb_usb_off,
-        )
-        if (toggled) {
-            requestTileUpdate()
-            refresh()
-        } else {
             openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
         }
     }
@@ -1501,6 +1706,7 @@ class DeviceInfoActivity : Activity() {
         valueColor: Int = palette.valuePrimary,
         monospace: Boolean = false,
         compactMono: Boolean = false,
+        hapticOnTap: Boolean = true,
         onClick: (() -> Unit)? = null,
     ): TextView {
         val styled = buildRowText(
@@ -1530,7 +1736,9 @@ class DeviceInfoActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    if (hapticOnTap) {
+                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
                     onClick()
                 }
             } else {

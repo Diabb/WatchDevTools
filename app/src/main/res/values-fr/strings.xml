@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">DevTools</string>
     <string name="launcher_label">Options dév</string>
     <string name="tile_label">Options dév</string>
@@ -54,10 +54,6 @@
     <string name="info_animations_custom">Perso</string>
     <string name="info_label_header_ip">IP en en-tête</string>
     <string name="info_label_version">Version</string>
-    <string name="info_label_internet">Internet</string>
-    <string name="info_internet_ok">OK</string>
-    <string name="info_internet_no">Non</string>
-    <string name="info_internet_captive">Portail captif</string>
     <string name="info_label_private_dns">DNS privé</string>
     <string name="info_private_dns_auto">Auto</string>
     <string name="info_label_health">Santé</string>
@@ -71,9 +67,6 @@
     <string name="info_plugged_usb">USB</string>
     <string name="info_plugged_wireless">Sans fil</string>
     <string name="info_plugged_dock">Socle</string>
-    <string name="info_label_adb_usb">ADB USB</string>
-    <string name="toast_adb_usb_on">Débogage ADB activé</string>
-    <string name="toast_adb_usb_off">Débogage ADB désactivé</string>
     <string name="info_label_lockdown">Verrouillage</string>
     <string name="info_lockdown_action">ADB off + 1x</string>
     <string name="info_lockdown_confirm">Toucher pour confirmer</string>
@@ -99,10 +92,6 @@
     <string name="easter_egg_cyberpunk">Debout, Samouraï.</string>
     <string name="easter_egg_default">Retour à la réalité.</string>
     <string name="info_section_sensors">Capteurs</string>
-    <string name="info_label_total">Total</string>
-    <string name="info_label_list">Liste</string>
-    <string name="info_sensors_show">Afficher tout</string>
-    <string name="info_sensors_hide">Masquer</string>
     <string name="info_label_thermal">Thermique</string>
     <string name="info_thermal_none">Normal</string>
     <string name="info_thermal_light">Léger</string>
@@ -117,4 +106,32 @@
     <string name="info_label_details">Détails</string>
     <string name="info_details_show">Afficher</string>
     <string name="info_details_hide">Masquer</string>
+    <string name="info_label_current">Courant</string>
+    <string name="info_label_power_save">Éco énergie</string>
+    <string name="info_label_soc">SoC</string>
+    <plurals name="info_cores_count">
+        <item quantity="one">%1$d cœur</item>
+        <item quantity="many">%1$d cœurs</item>
+        <item quantity="other">%1$d cœurs</item>
+    </plurals>
+    <string name="info_label_gpu">GPU</string>
+    <string name="info_label_font_timeout">Police / Veille</string>
+    <string name="info_label_nfc">NFC</string>
+    <string name="info_label_keystore">Keystore</string>
+    <string name="info_label_live_sensors">Live</string>
+    <string name="info_live_start">Démarrer</string>
+    <string name="info_live_stop">Arrêter</string>
+    <string name="info_live_waiting">Lecture…</string>
+    <string name="info_label_barometer">Baro</string>
+    <string name="info_label_light">Lumière</string>
+    <string name="info_label_compass">Boussole</string>
+    <string name="info_label_wrist">Poignet</string>
+    <string name="info_wrist_on">Portée</string>
+    <string name="info_wrist_off">Posée</string>
+    <string name="info_label_accel">Accél.</string>
+    <string name="info_label_cache">Cache</string>
+    <string name="info_cache_clear">Vider</string>
+    <string name="toast_cache_cleared">Cache vidé</string>
+    <string name="info_label_gyro">Gyro</string>
+    <string name="info_label_steps">Pas</string>
 </resources>
