@@ -144,4 +144,15 @@ class FormatUtilsTest {
             formatSensorDetails("wrist_tilt_gesture", "Samsung", 0f, true),
         )
     }
+
+    @Test
+    fun soundMeter_computesSilenceMidAndFullScaleDb() {
+        assertEquals(0.0, computeSoundDbEstimate(ShortArray(64), 64), 0.001)
+        assertEquals(0.0, computeSoundDbEstimate(ShortArray(0), 0), 0.001)
+        assertEquals(90.0, computeSoundDbEstimate(ShortArray(64) { Short.MAX_VALUE }, 64), 0.1)
+        // ~1/100th full-scale (-40 dBFS) maps to ~50 dB with the 90 dB reference offset.
+        val midSample = (Short.MAX_VALUE / 100).toShort()
+        assertEquals(50.0, computeSoundDbEstimate(ShortArray(64) { midSample }, 64), 0.5)
+        assertEquals("~42\u00A0dB (max ~61)", formatSoundMeterReading(42.3, 60.8))
+    }
 }

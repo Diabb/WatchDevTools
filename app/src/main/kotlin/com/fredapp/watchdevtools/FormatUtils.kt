@@ -7,6 +7,8 @@ package com.fredapp.watchdevtools
 import android.content.Intent
 import android.os.BatteryManager
 import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.sqrt
 
 internal const val LOW_BATTERY_THRESHOLD = 20
 
@@ -129,3 +131,27 @@ internal fun formatSensorDetails(
         add("wake")
     }
 }.joinToString(" · ")
+
+// Uncalibrated SPL reference offset: 0 dBFS ≈ 90 dB on typical watch MEMS mics.
+private const val SOUND_DB_REFERENCE_OFFSET = 90.0
+
+/**
+ * Estimates ambient sound level (~dB SPL) from a 16-bit PCM mono buffer.
+ * Returns 0.0 for silence or empty input.
+ */
+internal fun computeSoundDbEstimate(samples: ShortArray, count: Int): Double {
+    val n = count.coerceAtMost(samples.size)
+    if (n <= 0) return 0.0
+    var sumSquares = 0.0
+    for (i in 0 until n) {
+        val s = samples[i].toDouble()
+        sumSquares += s * s
+    }
+    val rms = sqrt(sumSquares / n)
+    if (rms < 1.0) return 0.0
+    val dbfs = (20.0 * log10(rms / Short.MAX_VALUE.toDouble())).coerceIn(-90.0, 0.0)
+    return (dbfs + SOUND_DB_REFERENCE_OFFSET).coerceIn(0.0, 120.0)
+}
+
+internal fun formatSoundMeterReading(currentDb: Double, peakDb: Double): String =
+    String.format(Locale.US, "~%.0f\u00A0dB (max ~%.0f)", currentDb, peakDb)

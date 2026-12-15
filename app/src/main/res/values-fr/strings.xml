@@ -103,4 +103,16 @@
     <string name="info_label_list">Liste</string>
     <string name="info_sensors_show">Afficher tout</string>
     <string name="info_sensors_hide">Masquer</string>
+    <string name="info_label_thermal">Thermique</string>
+    <string name="info_thermal_none">Normal</string>
+    <string name="info_thermal_light">Léger</string>
+    <string name="info_thermal_moderate">Modéré</string>
+    <string name="info_thermal_severe">Élevé</string>
+    <string name="info_thermal_critical">Critique</string>
+    <string name="info_section_sound_meter">Sonomètre</string>
+    <string name="info_label_mic">Micro</string>
+    <string name="info_sound_start">Mesurer (~dB)</string>
+    <string name="info_sound_stop">Arrêter</string>
+    <string name="info_sound_listening">Écoute…</string>
+    <string name="toast_sound_mic_busy">Micro indisponible</string>
 </resources>

@@ -5,6 +5,7 @@
 package com.fredapp.watchdevtools
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
@@ -26,6 +27,9 @@ import android.graphics.drawable.RippleDrawable
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.location.LocationManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -40,6 +44,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.os.SystemClock
 import android.provider.Settings
@@ -67,6 +72,7 @@ import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.wear.tiles.TileService
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val RIPPLE_COLOR = 0x33FFFFFF
 
@@ -93,6 +99,20 @@ class DeviceInfoActivity : Activity() {
     private var headerTapCount = 0
     private var lastHeaderTapMs = 0L
     private var lastBatteryRefreshMs = 0L
+    private var cachedThermalHeadroom: Float = Float.NaN
+    private var lastThermalHeadroomReadMs = 0L
+    private val hasMicrophone: Boolean by lazy {
+        packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
+    }
+    @Volatile
+    private var soundMeterRunning = false
+    private var soundMeterThread: Thread? = null
+    private var soundMeterValueView: TextView? = null
+    private var soundMeterFillView: View? = null
+    private var soundMeterFillDrawable: GradientDrawable? = null
+    private var currentDbEstimate = 0.0
+    private var peakDbEstimate = 0.0
+    private var hasSoundSample = false
     private var sensorsExpanded = false
     private val allSensors: List<Sensor> by lazy {
         getSystemService(SensorManager::class.java)
@@ -312,6 +332,7 @@ class DeviceInfoActivity : Activity() {
         easterEggToast = null
         clearEasterEggOverlay()
         stopMatrixBackground()
+        stopSoundMeter()
         mainHandler.removeCallbacks(verifyAdbWifiRunnable)
         mainHandler.removeCallbacks(refreshRunnable)
         mainHandler.removeCallbacks(disarmLockdownRunnable)
@@ -326,10 +347,18 @@ class DeviceInfoActivity : Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_LOCATION_PERMISSION) {
-            unregisterWifiCallback()
-            registerWifiCallback()
-            refresh()
+        when (requestCode) {
+            REQ_LOCATION_PERMISSION -> {
+                unregisterWifiCallback()
+                registerWifiCallback()
+                refresh()
+            }
+            REQ_AUDIO_PERMISSION -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    startSoundMeter()
+                }
+                refresh()
+            }
         }
     }
 
@@ -338,6 +367,9 @@ class DeviceInfoActivity : Activity() {
         controlsContainer.removeAllViews()
         contentContainer.removeAllViews()
         currentCard = null
+        soundMeterValueView = null
+        soundMeterFillView = null
+        soundMeterFillDrawable = null
 
         val none = getString(R.string.info_none)
         val onText = getString(R.string.status_on)
@@ -376,6 +408,7 @@ class DeviceInfoActivity : Activity() {
         renderBatteryCard(none)
         renderMemoryCard()
         renderSystemCard(none, flags.theme)
+        renderSoundMeterCard()
         renderSensorsCard(none)
 
         if (!scrollToInfoPending && savedScrollY > 0) {
@@ -690,6 +723,7 @@ class DeviceInfoActivity : Activity() {
             getString(R.string.info_label_temp),
             String.format(Locale.US, "%.1f °C", battery.tempTenths / 10f),
         )
+        renderThermalRow()
         if (battery.voltageMv > 0) {
             addRow(getString(R.string.info_label_voltage), "${battery.voltageMv} mV")
         }
@@ -761,6 +795,257 @@ class DeviceInfoActivity : Activity() {
             addRow(getString(R.string.info_label_boots), bootCount.toString())
         }
     }
+
+    private fun renderThermalRow() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        val status = pm.currentThermalStatus
+        val (statusText, statusColor) = when (status) {
+            PowerManager.THERMAL_STATUS_NONE ->
+                getString(R.string.info_thermal_none) to palette.statusPositive
+            PowerManager.THERMAL_STATUS_LIGHT ->
+                getString(R.string.info_thermal_light) to palette.statusWarning
+            PowerManager.THERMAL_STATUS_MODERATE ->
+                getString(R.string.info_thermal_moderate) to palette.statusWarning
+            PowerManager.THERMAL_STATUS_SEVERE ->
+                getString(R.string.info_thermal_severe) to ALERT_HIGH_COLOR
+            PowerManager.THERMAL_STATUS_CRITICAL,
+            PowerManager.THERMAL_STATUS_EMERGENCY,
+            PowerManager.THERMAL_STATUS_SHUTDOWN,
+            -> getString(R.string.info_thermal_critical) to ALERT_HIGH_COLOR
+            else -> return
+        }
+        // PowerManager.getThermalHeadroom is rate-limited to once per 10 s (faster calls return NaN).
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastThermalHeadroomReadMs >= THERMAL_HEADROOM_CACHE_MS || lastThermalHeadroomReadMs == 0L) {
+            lastThermalHeadroomReadMs = now
+            val sampled = pm.getThermalHeadroom(THERMAL_FORECAST_SEC)
+            if (!sampled.isNaN() && sampled >= 0f) {
+                cachedThermalHeadroom = sampled
+            }
+        }
+        val valueText = if (!cachedThermalHeadroom.isNaN() && cachedThermalHeadroom >= 0f) {
+            "$statusText · ${(cachedThermalHeadroom * 100f).roundToInt()}%"
+        } else {
+            statusText
+        }
+        addRow(getString(R.string.info_label_thermal), valueText, valueColor = statusColor)
+    }
+
+    // On-demand ambient sound level (~dB) using AudioRecord only while explicitly active and resumed.
+    private fun renderSoundMeterCard() {
+        if (!hasMicrophone) return
+        startCard(getString(R.string.info_section_sound_meter))
+        addRow(
+            getString(R.string.info_label_mic),
+            getString(if (soundMeterRunning) R.string.info_sound_stop else R.string.info_sound_start),
+            valueColor = if (soundMeterRunning) palette.statusWarning else palette.sectionAccent,
+        ) {
+            if (soundMeterRunning) {
+                stopSoundMeter()
+                refresh()
+            } else {
+                startOrRequestSoundMeter()
+            }
+        }
+        if (soundMeterRunning || hasSoundSample) {
+            val initialText = if (hasSoundSample) {
+                formatSoundMeterReading(currentDbEstimate, peakDbEstimate)
+            } else {
+                getString(R.string.info_sound_listening)
+            }
+            val initialColor = if (hasSoundSample) soundLevelColor(currentDbEstimate) else palette.valuePrimary
+            soundMeterValueView = addRow(
+                getString(R.string.info_label_level),
+                initialText,
+                valueColor = initialColor,
+                monospace = true,
+            )
+            val fillDrawable = GradientDrawable().apply {
+                setColor(initialColor)
+                cornerRadius = dp(3).toFloat()
+            }
+            val fillView = View(this).apply {
+                background = fillDrawable
+                pivotX = 0f
+                scaleX = if (hasSoundSample) soundLevelFraction(currentDbEstimate) else 0.02f
+                layoutParams = FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                )
+            }
+            val track = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(palette.interactiveRowBg)
+                    cornerRadius = dp(3).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(6),
+                ).apply {
+                    topMargin = dp(4)
+                    bottomMargin = dp(2)
+                }
+                addView(fillView)
+            }
+            soundMeterFillView = fillView
+            soundMeterFillDrawable = fillDrawable
+            (currentCard ?: contentContainer).addView(track)
+        }
+    }
+
+    private fun startOrRequestSoundMeter() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startSoundMeter()
+            refresh()
+            return
+        }
+        val prefs = getPreferences(MODE_PRIVATE)
+        val alreadyRequested = prefs.getBoolean(PREF_AUDIO_REQUESTED, false)
+        if (alreadyRequested && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null),
+                    )
+                )
+            } catch (_: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+            return
+        }
+        prefs.edit().putBoolean(PREF_AUDIO_REQUESTED, true).apply()
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_AUDIO_PERMISSION)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startSoundMeter() {
+        if (soundMeterRunning) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val previousThread = soundMeterThread
+        soundMeterRunning = true
+        currentDbEstimate = 0.0
+        peakDbEstimate = 0.0
+        hasSoundSample = false
+
+        val worker = Thread({
+            try {
+                previousThread?.join(250)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            val minBuf = AudioRecord.getMinBufferSize(
+                SOUND_SAMPLE_RATE_HZ,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuf <= 0) {
+                notifySoundMeterUnavailable()
+                return@Thread
+            }
+            val chunkSamples = SOUND_SAMPLE_RATE_HZ * SOUND_CHUNK_MS / 1000
+            val bufferBytes = maxOf(minBuf, chunkSamples * 2)
+            var recorder: AudioRecord? = null
+            try {
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SOUND_SAMPLE_RATE_HZ,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes,
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    notifySoundMeterUnavailable()
+                    return@Thread
+                }
+                recorder.startRecording()
+                val samples = ShortArray(chunkSamples)
+                var smoothedDb = Double.NaN
+                var peakDb = 0.0
+                var framesRead = 0
+                while (soundMeterRunning) {
+                    val read = recorder.read(samples, 0, samples.size)
+                    if (read <= 0) break
+                    val rawDb = computeSoundDbEstimate(samples, read)
+                    framesRead++
+                    // Skip the initial mic-open transient before tracking peak level.
+                    if (framesRead == 1) continue
+                    smoothedDb = if (smoothedDb.isNaN()) {
+                        rawDb
+                    } else {
+                        SOUND_SMOOTHING_ALPHA * rawDb + (1.0 - SOUND_SMOOTHING_ALPHA) * smoothedDb
+                    }
+                    if (smoothedDb > peakDb) peakDb = smoothedDb
+                    val uiDb = smoothedDb
+                    val uiPeak = peakDb
+                    mainHandler.post {
+                        if (!soundMeterRunning || !isResumed) return@post
+                        currentDbEstimate = uiDb
+                        peakDbEstimate = uiPeak
+                        hasSoundSample = true
+                        updateSoundMeterUi(uiDb, uiPeak)
+                    }
+                }
+            } catch (_: SecurityException) {
+                notifySoundMeterUnavailable()
+            } catch (_: IllegalStateException) {
+                notifySoundMeterUnavailable()
+            } finally {
+                try {
+                    if (recorder?.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                        recorder.stop()
+                    }
+                } catch (_: IllegalStateException) {
+                    // Recorder may already be stopped by the audio HAL on error.
+                }
+                recorder?.release()
+            }
+        }, "wdt-db-meter").apply {
+            isDaemon = true
+        }
+        soundMeterThread = worker
+        worker.start()
+    }
+
+    private fun stopSoundMeter() {
+        soundMeterRunning = false
+        soundMeterValueView = null
+        soundMeterFillView = null
+        soundMeterFillDrawable = null
+    }
+
+    private fun notifySoundMeterUnavailable() {
+        soundMeterRunning = false
+        mainHandler.post {
+            if (!isResumed) return@post
+            Toast.makeText(this, getString(R.string.toast_sound_mic_busy), Toast.LENGTH_SHORT).show()
+            refresh()
+        }
+    }
+
+    private fun updateSoundMeterUi(db: Double, peak: Double) {
+        val text = formatSoundMeterReading(db, peak)
+        val color = soundLevelColor(db)
+        soundMeterValueView?.text = buildRowText(
+            label = getString(R.string.info_label_level),
+            value = text,
+            valueColor = color,
+            monospace = true,
+            compactMono = false,
+            interactive = false,
+        )
+        soundMeterFillDrawable?.setColor(color)
+        soundMeterFillView?.scaleX = soundLevelFraction(db)
+    }
+
+    private fun soundLevelColor(db: Double): Int = when {
+        db >= 85.0 -> ALERT_HIGH_COLOR
+        db >= 70.0 -> palette.statusWarning
+        else -> palette.statusPositive
+    }
+
+    private fun soundLevelFraction(db: Double): Float =
+        (db / 100.0).coerceIn(0.02, 1.0).toFloat()
 
     // Reads the static hardware sensor table via SensorManager (no active sensor listeners
     // and no runtime permissions required, so zero battery impact).
@@ -1212,17 +1497,17 @@ class DeviceInfoActivity : Activity() {
         currentCard = card
     }
 
-    private fun addRow(
+    private fun buildRowText(
         label: String,
         value: String,
-        valueColor: Int = palette.valuePrimary,
-        monospace: Boolean = false,
-        compactMono: Boolean = false,
-        onClick: (() -> Unit)? = null,
-    ) {
+        valueColor: Int,
+        monospace: Boolean,
+        compactMono: Boolean,
+        interactive: Boolean,
+    ): SpannableStringBuilder {
         val labelPart = "$label: "
-        val displayValue = if (onClick != null) "$value ›" else value
-        val styled = SpannableStringBuilder(labelPart + displayValue).apply {
+        val displayValue = if (interactive) "$value ›" else value
+        return SpannableStringBuilder(labelPart + displayValue).apply {
             setSpan(
                 ForegroundColorSpan(palette.labelMuted),
                 0,
@@ -1264,6 +1549,24 @@ class DeviceInfoActivity : Activity() {
                 )
             }
         }
+    }
+
+    private fun addRow(
+        label: String,
+        value: String,
+        valueColor: Int = palette.valuePrimary,
+        monospace: Boolean = false,
+        compactMono: Boolean = false,
+        onClick: (() -> Unit)? = null,
+    ): TextView {
+        val styled = buildRowText(
+            label = label,
+            value = value,
+            valueColor = valueColor,
+            monospace = monospace,
+            compactMono = compactMono,
+            interactive = onClick != null,
+        )
         val tv = TextView(this).apply {
             text = styled
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -1303,6 +1606,7 @@ class DeviceInfoActivity : Activity() {
             }
         }
         (currentCard ?: contentContainer).addView(tv)
+        return tv
     }
 
     private fun toggleTileButton(
@@ -1580,9 +1884,17 @@ class DeviceInfoActivity : Activity() {
         /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
         const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
         private const val REQ_LOCATION_PERMISSION = 1001
+        private const val REQ_AUDIO_PERMISSION = 1002
         private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
+        private const val PREF_AUDIO_REQUESTED = "audio_perm_requested"
         private const val LOCKDOWN_ARM_TIMEOUT_MS = 3_000L
         private const val BATTERY_DETAIL_REFRESH_MS = 10_000L
+        private const val THERMAL_HEADROOM_CACHE_MS = 10_000L
+        private const val THERMAL_FORECAST_SEC = 10
+        private const val SOUND_SAMPLE_RATE_HZ = 16_000
+        private const val SOUND_CHUNK_MS = 150
+        private const val SOUND_SMOOTHING_ALPHA = 0.35
+        private const val ALERT_HIGH_COLOR = 0xFFFF6E6E.toInt()
         private const val MATRIX_BG_FRAME_MS = 80L
         private const val EASTER_EGG_TAPS = 7
         private const val EASTER_EGG_WINDOW_MS = 2_500L
