@@ -155,4 +155,28 @@ class FormatUtilsTest {
         assertEquals(50.0, computeSoundDbEstimate(ShortArray(64) { midSample }, 64), 0.5)
         assertEquals("~42\u00A0dB (max ~61)", formatSoundMeterReading(42.3, 60.8))
     }
+
+    @Test
+    fun devFlagsSnapshot_needsLockdownAndAnimationsCustom() {
+        val clean = DevFlagsSnapshot(
+            adbWifi = false,
+            adbUsb = false,
+            stayAwake = true,
+            animScale = 1f,
+            animationsMixed = false,
+            wifiOn = true,
+            bluetoothOn = true,
+            hasSecurePerm = true,
+            showIpv4 = true,
+            theme = AppTheme.DEFAULT,
+        )
+        assertFalse(clean.animationsCustom)
+        assertFalse(clean.needsLockdown)
+        assertTrue(clean.copy(adbWifi = true).needsLockdown)
+        assertTrue(clean.copy(adbUsb = true).needsLockdown)
+        assertTrue(clean.copy(animScale = 0.5f).animationsCustom)
+        assertTrue(clean.copy(animScale = 0.5f).needsLockdown)
+        assertTrue(clean.copy(animationsMixed = true).animationsCustom)
+        assertTrue(clean.copy(animationsMixed = true).needsLockdown)
+    }
 }

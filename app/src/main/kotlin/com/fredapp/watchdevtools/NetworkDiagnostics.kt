@@ -43,6 +43,13 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
         }
     }
 
+    val linkIpv6 = linkGlobalIpv6 ?: linkLocalIpv6
+    // Skip NetworkInterface enumeration when LinkProperties already gave both addresses
+    // (on API 30+, hardwareAddress is redacted for non-privileged apps anyway).
+    if (linkIpv4 != null && linkIpv6 != null) {
+        return NetworkAddresses(ipv4 = linkIpv4, ipv6 = linkIpv6, mac = null)
+    }
+
     var wlanIpv4: String? = null
     var fallbackIpv4: String? = null
     var wlanIpv6: String? = null

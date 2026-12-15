@@ -17,6 +17,11 @@ private const val MATRIX_BG_FRAME_MS = 80L
 private const val EASTER_EGG_DURATION_MS = 1_400L
 private const val MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソ7A9F"
 private val MATRIX_GLYPH_STRINGS = Array(MATRIX_GLYPHS.length) { MATRIX_GLYPHS[it].toString() }
+private val CYBERPUNK_GLITCH_COLORS = intArrayOf(
+    0xFF00F0FF.toInt(),
+    0xFFFF2A85.toInt(),
+    0xFFFFE600.toInt(),
+)
 
 /**
  * Subtle low-FPS (~12.5 fps) Matrix rain drawn behind translucent cards only while the
@@ -139,14 +144,13 @@ internal class EasterEggOverlayView(
             }
         } else {
             val tick = (elapsed / 60L).toInt()
-            val colors = intArrayOf(0xFF00F0FF.toInt(), 0xFFFF2A85.toInt(), 0xFFFFE600.toInt())
             for (i in 0 until 8) {
                 val seed = tick * 31 + i * 17
                 val y = ((seed * 53) % height.coerceAtLeast(1)).toFloat()
                 val barH = (4 + (seed % 10)).toFloat()
                 val x = ((seed * 29) % (width / 2).coerceAtLeast(1)).toFloat()
                 val barW = w * (0.35f + (seed % 5) * 0.12f)
-                paint.color = colors[i % colors.size]
+                paint.color = CYBERPUNK_GLITCH_COLORS[i % CYBERPUNK_GLITCH_COLORS.size]
                 paint.alpha = (165f * alphaScale).toInt().coerceIn(0, 255)
                 canvas.drawRect(x, y, (x + barW).coerceAtMost(w), y + barH, paint)
             }

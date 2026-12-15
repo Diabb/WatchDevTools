@@ -45,6 +45,7 @@ import androidx.wear.tiles.Material3TileService
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.tile
+import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.time.Duration.Companion.minutes
@@ -65,6 +66,21 @@ private const val CLICK_REFRESH = "refresh"
  * edge button to open [DeviceInfoActivity].
  */
 class DevOptionsTileService : Material3TileService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingVerifyTask: Runnable? = null
+    private var pendingVerifyCont: Continuation<Unit>? = null
+    private var isServiceDestroyed = false
+
+    override fun onDestroy() {
+        isServiceDestroyed = true
+        pendingVerifyTask?.let { mainHandler.removeCallbacks(it) }
+        pendingVerifyTask = null
+        val cont = pendingVerifyCont
+        pendingVerifyCont = null
+        cont?.resume(Unit)
+        super.onDestroy()
+    }
 
     override suspend fun MaterialScope.tileResponse(
         requestParams: RequestBuilders.TileRequest
@@ -358,11 +374,20 @@ class DevOptionsTileService : Material3TileService() {
                 // AdbDebuggingManager validates Wi-Fi / trusted AP asynchronously and resets
                 // adb_wifi_enabled back to 0 if rejected; wait briefly before rendering the tile.
                 suspendCoroutine { cont ->
-                    Handler(Looper.getMainLooper()).postDelayed(
-                        { cont.resume(Unit) },
-                        ADB_WIFI_VERIFY_DELAY_MS,
-                    )
+                    pendingVerifyTask?.let { mainHandler.removeCallbacks(it) }
+                    val previousCont = pendingVerifyCont
+                    pendingVerifyCont = cont
+                    previousCont?.resume(Unit)
+                    val resumeTask = Runnable {
+                        pendingVerifyTask = null
+                        val activeCont = pendingVerifyCont
+                        pendingVerifyCont = null
+                        activeCont?.resume(Unit)
+                    }
+                    pendingVerifyTask = resumeTask
+                    mainHandler.postDelayed(resumeTask, ADB_WIFI_VERIFY_DELAY_MS)
                 }
+                if (isServiceDestroyed) return
                 val stayedOn =
                     Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
                 Toast.makeText(
