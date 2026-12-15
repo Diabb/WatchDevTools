@@ -14,7 +14,6 @@
     <string name="info_section_adb">ADB</string>
     <string name="info_section_battery">Batterie</string>
     <string name="info_section_system">Système</string>
-    <string name="info_section_memory">Mémoire</string>
     <string name="info_btn_refresh">Actualiser</string>
     <string name="info_btn_about">À propos (MAC)</string>
     <string name="info_ssid_grant_location">Toucher (localisation requise)</string>
@@ -109,7 +108,6 @@
     <string name="info_thermal_moderate">Modéré</string>
     <string name="info_thermal_severe">Élevé</string>
     <string name="info_thermal_critical">Critique</string>
-    <string name="info_section_sound_meter">Sonomètre</string>
     <string name="info_label_mic">Micro</string>
     <string name="info_sound_start">Mesurer (~dB)</string>
     <string name="info_sound_stop">Arrêter</string>
