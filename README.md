@@ -113,6 +113,45 @@ Before tagging a release:
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts`
 2. Tag and push (`git tag v1.1.0 && git push origin v1.1.0`)
 
+## Project Structure
+
+```text
+WatchDevTools/
+├── .github/
+│   ├── dependabot.yml
+│   └── workflows/
+│       ├── android.yml                  # CI: build, unit tests, lint, APK artifacts
+│       └── release.yml                  # Tag-triggered signed release APK + SHA256SUMS
+├── app/
+│   ├── build.gradle.kts                 # App module config (AGP, Kotlin, R8, Wear Tiles deps)
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml      # Permissions, activities, Wear OS tile service
+│       │   ├── kotlin/com/fredapp/watchdevtools/
+│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 5 diagnostic cards)
+│       │   │   ├── DevOptionsTileService.kt   # Material 3 Wear OS tile + LoadAction toggles
+│       │   │   ├── DevSettings.kt             # Themes, palettes, Settings.Global snapshot & toggles
+│       │   │   ├── FormatUtils.kt             # Pure formatters (battery, MAC, uptime, sensors, ~dB)
+│       │   │   ├── LaunchDevOptionsActivity.kt# No-UI trampoline for allowlisted Settings actions
+│       │   │   ├── NetworkDiagnostics.kt      # LinkProperties / NetworkInterface address collection
+│       │   │   ├── SoundMeter.kt              # On-demand AudioRecord ambient ~dB worker
+│       │   │   └── ThemeEffectsViews.kt       # Matrix rain background & 7-tap Easter egg Canvas views
+│       │   └── res/
+│       │       ├── drawable/            # Vector icons & tile preview
+│       │       ├── mipmap-anydpi/       # Adaptive launcher icon
+│       │       ├── values/strings.xml   # English strings
+│       │       └── values-fr/strings.xml# French strings
+│       └── test/kotlin/com/fredapp/watchdevtools/
+│           ├── FormatUtilsTest.kt       # Unit tests for pure formatting & math helpers
+│           └── SupportedSettingsActionTest.kt # Unit tests for Settings action allowlist
+├── gradle/
+│   ├── libs.versions.toml               # Version catalog
+│   └── wrapper/                         # Gradle wrapper
+├── build.gradle.kts
+├── gradle.properties
+└── settings.gradle.kts
+```
+
 ## Configuration
 
 - **Min SDK:** 30 (Wear OS 3.0+)
