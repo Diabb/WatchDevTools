@@ -26,9 +26,9 @@ android {
     val signingKeyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
     val hasReleaseSigning =
         !signingStoreFile.isNullOrBlank() &&
-            !signingStorePassword.isNullOrBlank() &&
-            !signingKeyAlias.isNullOrBlank() &&
-            !signingKeyPassword.isNullOrBlank()
+                !signingStorePassword.isNullOrBlank() &&
+                !signingKeyAlias.isNullOrBlank() &&
+                !signingKeyPassword.isNullOrBlank()
 
     if (hasReleaseSigning) {
         signingConfigs {

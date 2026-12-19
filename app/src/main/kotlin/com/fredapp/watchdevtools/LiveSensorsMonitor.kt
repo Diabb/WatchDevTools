@@ -25,13 +25,13 @@ internal data class LiveSensorSnapshot(
 ) {
     val hasAnyValue: Boolean
         get() = pressureHpa != null ||
-            lightLux != null ||
-            azimuthDeg != null ||
-            magneticUt != null ||
-            onWrist != null ||
-            accelG != null ||
-            gyroDps != null ||
-            steps != null
+                lightLux != null ||
+                azimuthDeg != null ||
+                magneticUt != null ||
+                onWrist != null ||
+                accelG != null ||
+                gyroDps != null ||
+                steps != null
 }
 
 /**
@@ -81,18 +81,22 @@ internal class LiveSensorsMonitor(
             when (event.sensor.type) {
                 Sensor.TYPE_PRESSURE -> {
                     val hpa = event.values[0]
-                    val alt = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, hpa)
+                    val alt =
+                        SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, hpa)
                     snapshot = snapshot.copy(pressureHpa = hpa, altitudeMeters = alt)
                 }
+
                 Sensor.TYPE_LIGHT -> {
                     snapshot = snapshot.copy(lightLux = event.values[0])
                 }
+
                 Sensor.TYPE_ROTATION_VECTOR -> {
                     SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
                     SensorManager.getOrientation(rotationMatrix, orientation)
                     val deg = Math.toDegrees(orientation[0].toDouble()).toFloat()
                     snapshot = snapshot.copy(azimuthDeg = ((deg % 360f) + 360f) % 360f)
                 }
+
                 Sensor.TYPE_MAGNETIC_FIELD -> {
                     val x = event.values[0]
                     val y = event.values[1]
@@ -100,11 +104,13 @@ internal class LiveSensorsMonitor(
                     val norm = sqrt(x * x + y * y + z * z)
                     snapshot = snapshot.copy(magneticUt = norm)
                 }
+
                 Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT -> {
                     val onWrist = event.values[0] >= 1f
                     if (snapshot.onWrist != onWrist) immediate = true
                     snapshot = snapshot.copy(onWrist = onWrist)
                 }
+
                 Sensor.TYPE_ACCELEROMETER -> {
                     val x = event.values[0]
                     val y = event.values[1]
@@ -112,6 +118,7 @@ internal class LiveSensorsMonitor(
                     val g = sqrt(x * x + y * y + z * z) / SensorManager.STANDARD_GRAVITY
                     snapshot = snapshot.copy(accelG = g)
                 }
+
                 Sensor.TYPE_GYROSCOPE -> {
                     val x = event.values[0]
                     val y = event.values[1]
@@ -119,6 +126,7 @@ internal class LiveSensorsMonitor(
                     val dps = sqrt(x * x + y * y + z * z)
                     snapshot = snapshot.copy(gyroDps = dps)
                 }
+
                 Sensor.TYPE_STEP_COUNTER -> {
                     snapshot = snapshot.copy(steps = event.values[0])
                 }

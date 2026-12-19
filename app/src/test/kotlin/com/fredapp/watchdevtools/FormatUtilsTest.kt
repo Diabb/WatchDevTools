@@ -93,9 +93,15 @@ class FormatUtilsTest {
     @Test
     fun formatTileHeader_prioritizesIpOverLowBattery() {
         assertEquals("DevTools", formatTileHeader("DevTools", "192.168.1.42", true, false, 80))
-        assertEquals("DevTools · 15%", formatTileHeader("DevTools", "192.168.1.42", true, false, 15))
+        assertEquals(
+            "DevTools · 15%",
+            formatTileHeader("DevTools", "192.168.1.42", true, false, 15)
+        )
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 15))
-        assertEquals("DevTools · 19%", formatTileHeader("DevTools", "192.168.1.42", false, true, 19))
+        assertEquals(
+            "DevTools · 19%",
+            formatTileHeader("DevTools", "192.168.1.42", false, true, 19)
+        )
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 20))
     }
 
@@ -120,7 +126,14 @@ class FormatUtilsTest {
 
     @Test
     fun batterySnapshot_distinguishesMajorAndDetailChanges() {
-        val base = BatterySnapshot(pct = 80, isCharging = false, plugged = 0, health = 2, tempTenths = 310, voltageMv = 3900)
+        val base = BatterySnapshot(
+            pct = 80,
+            isCharging = false,
+            plugged = 0,
+            health = 2,
+            tempTenths = 310,
+            voltageMv = 3900
+        )
         val jitterOnly = base.copy(tempTenths = 311, voltageMv = 3895)
         val pctChanged = base.copy(pct = 79)
         val chargingChanged = base.copy(isCharging = true, plugged = 2)
@@ -200,10 +213,6 @@ class FormatUtilsTest {
         assertNull(formatCompassReading(null, null))
         assertEquals("1013.3\u00A0hPa (~42\u00A0m)", formatBarometerReading(1013.25f, 42.1f))
     }
-
-
-
-
 
 
 }

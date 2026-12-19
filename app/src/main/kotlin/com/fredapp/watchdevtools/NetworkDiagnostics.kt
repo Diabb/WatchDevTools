@@ -78,6 +78,7 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
                         if (isWlan && wlanIpv4 == null) wlanIpv4 = raw
                         else if (addr.isSiteLocalAddress && fallbackIpv4 == null) fallbackIpv4 = raw
                     }
+
                     is Inet6Address -> {
                         val clean = raw.substringBefore('%')
                         if (isWlan && wlanIpv6 == null) wlanIpv6 = clean
@@ -101,7 +102,9 @@ internal fun Context.localWifiIpv4(): String? {
     val cm = getSystemService(ConnectivityManager::class.java)
     val activeNetwork = cm?.activeNetwork
     val wifiLinkProps =
-        if (cm?.getNetworkCapabilities(activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+        if (cm?.getNetworkCapabilities(activeNetwork)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        ) {
             cm.getLinkProperties(activeNetwork)
         } else {
             null
@@ -115,5 +118,6 @@ internal fun formatProxy(proxy: ProxyInfo?): String? =
         proxy.pacFileUrl != Uri.EMPTY -> proxy.pacFileUrl.toString()
         !proxy.host.isNullOrEmpty() ->
             if (proxy.port > 0) "${proxy.host}:${proxy.port}" else proxy.host
+
         else -> null
     }

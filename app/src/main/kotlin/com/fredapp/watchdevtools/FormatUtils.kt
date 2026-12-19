@@ -22,10 +22,10 @@ internal data class BatterySnapshot(
 ) {
     fun hasMajorChangeFrom(other: BatterySnapshot?): Boolean =
         other == null ||
-            pct != other.pct ||
-            isCharging != other.isCharging ||
-            plugged != other.plugged ||
-            health != other.health
+                pct != other.pct ||
+                isCharging != other.isCharging ||
+                plugged != other.plugged ||
+                health != other.health
 }
 
 internal fun parseBatterySnapshot(
@@ -40,7 +40,7 @@ internal fun parseBatterySnapshot(
     val safeScale = scale.coerceAtLeast(1)
     val pct = if (level >= 0) (level * 100) / safeScale else -1
     val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-        status == BatteryManager.BATTERY_STATUS_FULL
+            status == BatteryManager.BATTERY_STATUS_FULL
     return BatterySnapshot(
         pct = pct,
         isCharging = isCharging,
@@ -57,7 +57,10 @@ internal fun extractBatterySnapshot(intent: Intent): BatterySnapshot =
         scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100),
         status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1),
         plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
-        health = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_UNKNOWN),
+        health = intent.getIntExtra(
+            BatteryManager.EXTRA_HEALTH,
+            BatteryManager.BATTERY_HEALTH_UNKNOWN
+        ),
         tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0),
         voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
     )

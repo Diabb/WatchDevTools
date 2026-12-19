@@ -1,4 +1,4 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <string name="app_name">DevTools</string>
     <string name="launcher_label">Dev options</string>
     <string name="tile_label">Dev options</string>
