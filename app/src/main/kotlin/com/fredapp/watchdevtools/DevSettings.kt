@@ -18,8 +18,8 @@ internal const val PREF_SHOW_IPV4 = "show_ipv4"
 internal const val PREF_APP_THEME = "app_theme"
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
-        BatteryManager.BATTERY_PLUGGED_USB or
-        BatteryManager.BATTERY_PLUGGED_WIRELESS
+            BatteryManager.BATTERY_PLUGGED_USB or
+            BatteryManager.BATTERY_PLUGGED_WIRELESS
 
 internal enum class AppTheme(val key: String) {
     DEFAULT("default"),
@@ -187,7 +187,11 @@ internal fun Context.readDevFlagsSnapshot(): DevFlagsSnapshot {
     return DevFlagsSnapshot(
         adbWifi = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1,
         adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1,
-        stayAwake = Settings.Global.getInt(contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0,
+        stayAwake = Settings.Global.getInt(
+            contentResolver,
+            Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            0
+        ) != 0,
         animScale = animScales.first(),
         animationsMixed = animScales.distinct().size > 1,
         wifiOn = Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) != 0,

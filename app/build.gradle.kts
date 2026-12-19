@@ -26,9 +26,9 @@ android {
     val signingKeyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
     val hasReleaseSigning =
         !signingStoreFile.isNullOrBlank() &&
-            !signingStorePassword.isNullOrBlank() &&
-            !signingKeyAlias.isNullOrBlank() &&
-            !signingKeyPassword.isNullOrBlank()
+                !signingStorePassword.isNullOrBlank() &&
+                !signingKeyAlias.isNullOrBlank() &&
+                !signingKeyPassword.isNullOrBlank()
 
     if (hasReleaseSigning) {
         signingConfigs {
@@ -49,6 +49,15 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+    }
+
+    packaging {
+        resources {
+            // Debug-only coroutines probes and bundled LICENSE.txt notices are not needed at runtime
+            excludes += "/DebugProbesKt.bin"
+            excludes += "META-INF/**/LICENSE.txt"
+            excludes += "META-INF/**/LICENSE.md"
         }
     }
 

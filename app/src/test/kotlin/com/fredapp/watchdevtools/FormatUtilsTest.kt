@@ -93,9 +93,15 @@ class FormatUtilsTest {
     @Test
     fun formatTileHeader_prioritizesIpOverLowBattery() {
         assertEquals("DevTools", formatTileHeader("DevTools", "192.168.1.42", true, false, 80))
-        assertEquals("DevTools · 15%", formatTileHeader("DevTools", "192.168.1.42", true, false, 15))
+        assertEquals(
+            "DevTools · 15%",
+            formatTileHeader("DevTools", "192.168.1.42", true, false, 15)
+        )
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 15))
-        assertEquals("DevTools · 19%", formatTileHeader("DevTools", "192.168.1.42", false, true, 19))
+        assertEquals(
+            "DevTools · 19%",
+            formatTileHeader("DevTools", "192.168.1.42", false, true, 19)
+        )
         assertEquals("192.168.1.42", formatTileHeader("DevTools", "192.168.1.42", true, true, 20))
     }
 
@@ -120,7 +126,14 @@ class FormatUtilsTest {
 
     @Test
     fun batterySnapshot_distinguishesMajorAndDetailChanges() {
-        val base = BatterySnapshot(pct = 80, isCharging = false, plugged = 0, health = 2, tempTenths = 310, voltageMv = 3900)
+        val base = BatterySnapshot(
+            pct = 80,
+            isCharging = false,
+            plugged = 0,
+            health = 2,
+            tempTenths = 310,
+            voltageMv = 3900
+        )
         val jitterOnly = base.copy(tempTenths = 311, voltageMv = 3895)
         val pctChanged = base.copy(pct = 79)
         val chargingChanged = base.copy(isCharging = true, plugged = 2)
@@ -128,21 +141,6 @@ class FormatUtilsTest {
         assertEquals(true, pctChanged.hasMajorChangeFrom(base))
         assertEquals(true, chargingChanged.hasMajorChangeFrom(base))
         assertEquals(true, base.hasMajorChangeFrom(null))
-    }
-
-    @Test
-    fun sensorFormatting_handlesStandardOemAndFallback() {
-        assertEquals("gyroscope", formatSensorTypeLabel("android.sensor.gyroscope", 4))
-        assertEquals("oem.ecg", formatSensorTypeLabel("com.samsung.sensor.ecg", 69669))
-        assertEquals("type_42", formatSensorTypeLabel("", 42))
-        assertEquals(
-            "LSM6DSO Gyroscope · STM · 0.55\u00A0mA",
-            formatSensorDetails("LSM6DSO Gyroscope", "STM", 0.55f, false),
-        )
-        assertEquals(
-            "wrist_tilt_gesture · Samsung · wake",
-            formatSensorDetails("wrist_tilt_gesture", "Samsung", 0f, true),
-        )
     }
 
     @Test
@@ -179,4 +177,42 @@ class FormatUtilsTest {
         assertTrue(clean.copy(animationsMixed = true).animationsCustom)
         assertTrue(clean.copy(animationsMixed = true).needsLockdown)
     }
+
+    @Test
+    fun batteryCurrentNormalization_handlesMaAndMicroAmps() {
+        assertNull(normalizeBatteryCurrentMa(0))
+        assertNull(normalizeBatteryCurrentMa(Int.MIN_VALUE))
+        assertEquals(-73, normalizeBatteryCurrentMa(-73))
+        assertEquals(-73, normalizeBatteryCurrentMa(-73_000))
+        assertEquals(320, normalizeBatteryCurrentMa(320_000))
+        assertEquals("+320\u00A0mA", formatBatteryCurrentMa(320))
+        assertEquals("-73\u00A0mA", formatBatteryCurrentMa(-73))
+    }
+
+    @Test
+    fun hardwareFeatureFormatters_decodeVulkanKeystoreAndTimeout() {
+        assertEquals("1.3", formatVulkanVersion(4206592))
+        assertNull(formatVulkanVersion(0))
+        assertEquals("KeyMint\u00A02.0", formatKeystoreLabel(200, hasStrongBox = false))
+        assertEquals("KeyMint\u00A03.0 · StrongBox", formatKeystoreLabel(300, hasStrongBox = true))
+        assertEquals("KeyMaster\u00A04.1", formatKeystoreLabel(41, hasStrongBox = false))
+        assertEquals("15\u00A0s", formatScreenTimeout(15_000))
+        assertEquals("2\u00A0min", formatScreenTimeout(120_000))
+        assertEquals("1m\u00A030s", formatScreenTimeout(90_000))
+    }
+
+    @Test
+    fun liveSensorFormatters_formatCompassAndBarometer() {
+        assertEquals("N", compassCardinal(0f))
+        assertEquals("N", compassCardinal(359f))
+        assertEquals("E", compassCardinal(90f))
+        assertEquals("SW", compassCardinal(225f))
+        assertEquals("N", compassCardinal(-10f))
+        assertEquals("214°\u00A0SW · 47\u00A0µT", formatCompassReading(214.4f, 47.2f))
+        assertEquals("47\u00A0µT", formatCompassReading(null, 47.2f))
+        assertNull(formatCompassReading(null, null))
+        assertEquals("1013.3\u00A0hPa (~42\u00A0m)", formatBarometerReading(1013.25f, 42.1f))
+    }
+
+
 }

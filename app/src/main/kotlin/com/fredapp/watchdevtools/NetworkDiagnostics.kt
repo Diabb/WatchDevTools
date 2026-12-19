@@ -24,8 +24,8 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     var linkIpv4: String? = null
     var linkGlobalIpv6: String? = null
     var linkLocalIpv6: String? = null
-    // Android 11+ restricts NetworkInterface without INTERNET; LinkProperties
-    // exposes the active interface addresses under ACCESS_NETWORK_STATE.
+    // LinkProperties exposes the active interface addresses under ACCESS_NETWORK_STATE;
+    // NetworkInterface hardwareAddress is redacted for non-privileged apps on API 30+.
     linkProps?.linkAddresses?.forEach { linkAddr ->
         val addr = linkAddr.address
         if (addr.isLoopbackAddress) return@forEach
@@ -78,6 +78,7 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
                         if (isWlan && wlanIpv4 == null) wlanIpv4 = raw
                         else if (addr.isSiteLocalAddress && fallbackIpv4 == null) fallbackIpv4 = raw
                     }
+
                     is Inet6Address -> {
                         val clean = raw.substringBefore('%')
                         if (isWlan && wlanIpv6 == null) wlanIpv6 = clean
@@ -101,7 +102,9 @@ internal fun Context.localWifiIpv4(): String? {
     val cm = getSystemService(ConnectivityManager::class.java)
     val activeNetwork = cm?.activeNetwork
     val wifiLinkProps =
-        if (cm?.getNetworkCapabilities(activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+        if (cm?.getNetworkCapabilities(activeNetwork)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        ) {
             cm.getLinkProperties(activeNetwork)
         } else {
             null
@@ -115,5 +118,6 @@ internal fun formatProxy(proxy: ProxyInfo?): String? =
         proxy.pacFileUrl != Uri.EMPTY -> proxy.pacFileUrl.toString()
         !proxy.host.isNullOrEmpty() ->
             if (proxy.port > 0) "${proxy.host}:${proxy.port}" else proxy.host
+
         else -> null
     }
