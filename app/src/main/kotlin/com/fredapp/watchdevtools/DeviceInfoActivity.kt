@@ -253,21 +253,12 @@ class DeviceInfoActivity : Activity() {
             setPadding(0, dp(2), 0, dp(2))
             isClickable = true
             isAccessibilityHeading = true
-            accessibilityDelegate = object : View.AccessibilityDelegate() {
-                override fun onInitializeAccessibilityNodeInfo(
-                    host: View,
-                    info: AccessibilityNodeInfo,
-                ) {
-                    super.onInitializeAccessibilityNodeInfo(host, info)
-                    info.isClickable = false
-                    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
-                }
-            }
+            accessibilityDelegate = stealthClickAccessibilityDelegate
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
-            setOnClickListener { handleHeaderTap() }
+            setOnClickListener { handleEasterEggTap() }
         }
         root.addView(headerView)
 
@@ -1013,14 +1004,16 @@ class DeviceInfoActivity : Activity() {
                 valueColor = palette.statusWarning,
             )
         }
-        addRow(
-            getString(R.string.info_label_theme),
-            themeLabel(flags.theme),
-            valueColor = palette.sectionAccent,
-        ) {
-            cycleAppTheme()
-            requestTileUpdate()
-            refresh()
+        if (flags.themesUnlocked) {
+            addRow(
+                getString(R.string.info_label_theme),
+                themeLabel(flags.theme),
+                valueColor = palette.sectionAccent,
+            ) {
+                cycleAppTheme()
+                requestTileUpdate()
+                refresh()
+            }
         }
         addRow(
             getString(R.string.info_label_header_ip),
@@ -1044,7 +1037,10 @@ class DeviceInfoActivity : Activity() {
         } catch (_: PackageManager.NameNotFoundException) {
             null
         }
-        addRow(getString(R.string.info_label_version), versionName ?: none)
+        addRow(getString(R.string.info_label_version), versionName ?: none).apply {
+            accessibilityDelegate = stealthClickAccessibilityDelegate
+            setOnClickListener { handleEasterEggTap() }
+        }
     }
 
     private fun renderThermalRow() {
@@ -1686,22 +1682,30 @@ class DeviceInfoActivity : Activity() {
         }
     )
 
+    private val stealthClickAccessibilityDelegate = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.isClickable = false
+            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+        }
+    }
+
     // Homage to Android Developer Options' 7-tap Build Number unlock: tapping the header
-    // 7 times cycles the theme and plays a brief one-shot visual burst when animations are on.
-    private fun handleHeaderTap() {
+    // or Version row 7 times unlocks the Theme row, cycles the theme, and plays a brief burst.
+    private fun handleEasterEggTap() {
         val now = SystemClock.elapsedRealtime()
         headerTapCount =
             if (now - lastHeaderTapMs <= EASTER_EGG_WINDOW_MS) headerTapCount + 1 else 1
         lastHeaderTapMs = now
         val remaining = EASTER_EGG_TAPS - headerTapCount
         when {
-            remaining in 1..2 -> {
-                headerView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            remaining in 1..3 -> {
+                headerView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 showEasterEggToast(
                     resources.getQuantityString(
                         R.plurals.easter_egg_countdown,
                         remaining,
-                        remaining
+                        remaining,
                     ),
                 )
             }
@@ -1709,22 +1713,28 @@ class DeviceInfoActivity : Activity() {
             remaining <= 0 -> {
                 headerTapCount = 0
                 headerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                unlockThemes()
                 val nextTheme = cycleAppTheme()
                 requestTileUpdate()
                 refresh()
-                val msgRes = when (nextTheme) {
-                    AppTheme.MATRIX -> R.string.easter_egg_matrix
-                    AppTheme.CYBERPUNK -> R.string.easter_egg_cyberpunk
-                    AppTheme.DEFAULT -> R.string.easter_egg_default
-                }
-                showEasterEggToast(getString(msgRes))
+                val message = getString(
+                    when (nextTheme) {
+                        AppTheme.MATRIX -> R.string.easter_egg_matrix
+                        AppTheme.CYBERPUNK -> R.string.easter_egg_cyberpunk
+                        AppTheme.DEFAULT -> R.string.easter_egg_default
+                    },
+                )
                 val animScale = Settings.Global.getFloat(
                     contentResolver,
                     Settings.Global.ANIMATOR_DURATION_SCALE,
                     1f,
                 )
-                if (animScale > 0f && nextTheme != AppTheme.DEFAULT) {
-                    showEasterEggOverlay(nextTheme)
+                val isPowerSaveMode =
+                    getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+                if (animScale > 0f && !isPowerSaveMode) {
+                    showEasterEggOverlay(nextTheme, message)
+                } else {
+                    showEasterEggToast(message)
                 }
             }
         }
@@ -1735,9 +1745,9 @@ class DeviceInfoActivity : Activity() {
         easterEggToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
     }
 
-    private fun showEasterEggOverlay(theme: AppTheme) {
+    private fun showEasterEggOverlay(theme: AppTheme, message: String) {
         clearEasterEggOverlay()
-        val overlay = EasterEggOverlayView(this, theme) { clearEasterEggOverlay() }.apply {
+        val overlay = EasterEggOverlayView(this, theme, message) { clearEasterEggOverlay() }.apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         easterEggOverlay = overlay
