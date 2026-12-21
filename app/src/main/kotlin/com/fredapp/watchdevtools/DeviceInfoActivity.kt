@@ -621,7 +621,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_wifi,
                 contentDesc = "${getString(R.string.btn_wifi)}, ${if (flags.wifiOn) onText else offText}",
-                fgColor = if (flags.wifiOn) palette.sectionAccent else palette.labelMuted,
+                isActive = flags.wifiOn,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
         )
@@ -629,7 +629,7 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_bluetooth,
                 contentDesc = "${getString(R.string.btn_bluetooth)}, ${if (flags.bluetoothOn) onText else offText}",
-                fgColor = if (flags.bluetoothOn) palette.sectionAccent else palette.labelMuted,
+                isActive = flags.bluetoothOn,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
         )
@@ -637,7 +637,6 @@ class DeviceInfoActivity : Activity() {
             shortcutIconButton(
                 iconRes = R.drawable.ic_settings,
                 contentDesc = getString(R.string.btn_dev_options),
-                fgColor = palette.btnSecondaryFg,
                 endMarginDp = 0,
             ) { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
         )
@@ -2104,16 +2103,21 @@ class DeviceInfoActivity : Activity() {
     private fun shortcutIconButton(
         @DrawableRes iconRes: Int,
         contentDesc: String,
-        fgColor: Int,
+        isActive: Boolean? = null,
         endMarginDp: Int,
         onClick: () -> Unit,
-    ): ImageButton =
-        ImageButton(this).apply {
+    ): ImageButton {
+        val (bgColor, fgColor, strokeColor) = when (isActive) {
+            true -> Triple(palette.btnPrimaryBg, palette.btnPrimaryFg, null)
+            false -> Triple(palette.toggleOffBg, palette.statusInactive, palette.toggleOffStroke)
+            null -> Triple(palette.btnSecondaryBg, palette.btnSecondaryFg, null)
+        }
+        return ImageButton(this).apply {
             setImageResource(iconRes)
             imageTintList = ColorStateList.valueOf(fgColor)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = contentDesc
-            background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 18)
+            background = rippleBackground(bgColor, cornerRadiusDp = 18, strokeColor = strokeColor)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
                 marginEnd = dp(endMarginDp)
@@ -2123,6 +2127,7 @@ class DeviceInfoActivity : Activity() {
                 onClick()
             }
         }
+    }
 
     private fun rippleBackground(
         bgColor: Int,

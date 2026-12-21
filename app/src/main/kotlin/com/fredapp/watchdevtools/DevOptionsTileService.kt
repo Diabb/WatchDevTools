@@ -141,20 +141,20 @@ class DevOptionsTileService : Material3TileService() {
         }
         val shortcutOnColors = if (isCustomTheme) {
             ButtonColors(
-                containerColor = palette.btnSecondaryBg.argb,
-                iconColor = palette.sectionAccent.argb,
-                labelColor = palette.btnSecondaryFg.argb,
-                secondaryLabelColor = palette.labelMuted.argb,
+                containerColor = palette.btnPrimaryBg.argb,
+                iconColor = palette.btnPrimaryFg.argb,
+                labelColor = palette.btnPrimaryFg.argb,
+                secondaryLabelColor = palette.btnPrimaryFg.argb,
             )
         } else {
-            filledTonalButtonColors()
+            filledButtonColors()
         }
         val shortcutOffColors = if (isCustomTheme) {
             ButtonColors(
-                containerColor = palette.btnSecondaryBg.argb,
-                iconColor = palette.labelMuted.argb,
-                labelColor = palette.labelMuted.argb,
-                secondaryLabelColor = palette.labelMuted.argb,
+                containerColor = palette.toggleOffBg.argb,
+                iconColor = palette.statusInactive.argb,
+                labelColor = palette.statusInactive.argb,
+                secondaryLabelColor = palette.statusInactive.argb,
             )
         } else {
             filledTonalButtonColors().copy(iconColor = colorScheme.onSurfaceVariant)
@@ -270,6 +270,7 @@ class DevOptionsTileService : Material3TileService() {
                                     iconRes = R.drawable.ic_wifi,
                                     contentDesc = "${getString(R.string.btn_wifi)}, ${if (flags.wifiOn) onText else offText}",
                                     colors = if (flags.wifiOn) shortcutOnColors else shortcutOffColors,
+                                    shape = if (flags.wifiOn) shapes.medium else shapes.full,
                                 )
                             }
                             buttonGroupItem {
@@ -285,6 +286,7 @@ class DevOptionsTileService : Material3TileService() {
                                     } else {
                                         shortcutOffColors
                                     },
+                                    shape = if (flags.bluetoothOn) shapes.medium else shapes.full,
                                 )
                             }
                             buttonGroupItem {
@@ -316,7 +318,7 @@ class DevOptionsTileService : Material3TileService() {
                             ),
                         ),
                     ),
-                    colors = if (isCustomTheme) shortcutOnColors else filledTonalButtonColors(),
+                    colors = if (isCustomTheme) shortcutNeutralColors else filledTonalButtonColors(),
                 ) {
                     text(getString(R.string.btn_info).layoutString)
                 }
