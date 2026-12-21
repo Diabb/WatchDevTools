@@ -17,15 +17,13 @@ import java.net.NetworkInterface
 internal data class NetworkAddresses(
     val ipv4: String?,
     val ipv6: String?,
-    val mac: String?,
 )
 
 internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddresses {
     var linkIpv4: String? = null
     var linkGlobalIpv6: String? = null
     var linkLocalIpv6: String? = null
-    // LinkProperties exposes the active interface addresses under ACCESS_NETWORK_STATE;
-    // NetworkInterface hardwareAddress is redacted for non-privileged apps on API 30+.
+    // LinkProperties exposes the active interface addresses under ACCESS_NETWORK_STATE.
     linkProps?.linkAddresses?.forEach { linkAddr ->
         val addr = linkAddr.address
         if (addr.isLoopbackAddress) return@forEach
@@ -44,17 +42,15 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     }
 
     val linkIpv6 = linkGlobalIpv6 ?: linkLocalIpv6
-    // Skip NetworkInterface enumeration when LinkProperties already gave both addresses
-    // (on API 30+, hardwareAddress is redacted for non-privileged apps anyway).
+    // Skip NetworkInterface enumeration when LinkProperties already gave both addresses.
     if (linkIpv4 != null && linkIpv6 != null) {
-        return NetworkAddresses(ipv4 = linkIpv4, ipv6 = linkIpv6, mac = null)
+        return NetworkAddresses(ipv4 = linkIpv4, ipv6 = linkIpv6)
     }
 
     var wlanIpv4: String? = null
     var fallbackIpv4: String? = null
     var wlanIpv6: String? = null
     var fallbackIpv6: String? = null
-    var mac: String? = null
 
     try {
         val interfaces = NetworkInterface.getNetworkInterfaces()
@@ -62,10 +58,6 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
             val iface = interfaces.nextElement()
             if (iface.isLoopback) continue
             val isWlan = iface.name.startsWith("wlan")
-
-            if (isWlan && mac == null) {
-                mac = formatMac(iface.hardwareAddress)
-            }
 
             if (!iface.isUp) continue
             val addrs = iface.inetAddresses
@@ -94,7 +86,6 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     return NetworkAddresses(
         ipv4 = linkIpv4 ?: wlanIpv4 ?: fallbackIpv4,
         ipv6 = linkGlobalIpv6 ?: linkLocalIpv6 ?: wlanIpv6 ?: fallbackIpv6,
-        mac = mac,
     )
 }
 
