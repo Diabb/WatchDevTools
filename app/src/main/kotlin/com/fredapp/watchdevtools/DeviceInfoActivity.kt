@@ -1565,3 +1565,519 @@ class DeviceInfoActivity : Activity() {
     private fun lockdown() {
         lockdownArmed = false
         mainHandler.removeCallbacks(disarmLockdownRunnable)
+        mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+        pendingAdbWifiEnable = false
+        if (applyLockdown()) {
+            requestTileUpdate()
+            refresh()
+        } else {
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun toggleStayAwake() {
+        val toggled = toggleSecureGlobalSetting(
+            key = Settings.Global.STAY_ON_WHILE_PLUGGED_IN,
+            onValue = STAY_AWAKE_PLUGGED_ALL,
+            toastOnRes = R.string.toast_stay_awake_on,
+            toastOffRes = R.string.toast_stay_awake_off,
+        )
+        if (toggled) {
+            requestTileUpdate()
+            refresh()
+        } else {
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun cycleAnimations(currentScale: Float) {
+        if (cycleAnimationScales(currentScale)) {
+            requestTileUpdate()
+            refresh()
+        } else {
+            openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        }
+    }
+
+    private fun requestLocationPermissionOrOpenAppSettings() {
+        requestPermissionOrOpenAppSettings(
+            permissions = arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+            primaryPermission = Manifest.permission.ACCESS_FINE_LOCATION,
+            prefKey = PREF_LOCATION_REQUESTED,
+            requestCode = REQ_LOCATION_PERMISSION,
+        )
+    }
+
+    private fun requestPermissionOrOpenAppSettings(
+        permissions: Array<String>,
+        primaryPermission: String,
+        prefKey: String,
+        requestCode: Int,
+    ) {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val alreadyRequested = prefs.getBoolean(prefKey, false)
+        if (alreadyRequested && !shouldShowRequestPermissionRationale(primaryPermission)) {
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null),
+                    )
+                )
+            } catch (_: ActivityNotFoundException) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+            return
+        }
+        prefs.edit().putBoolean(prefKey, true).apply()
+        requestPermissions(permissions, requestCode)
+    }
+
+    private fun openSettings(action: String) {
+        try {
+            startActivity(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun themeLabel(theme: AppTheme): String = getString(
+        when (theme) {
+            AppTheme.DEFAULT -> R.string.theme_default
+            AppTheme.MATRIX -> R.string.theme_matrix
+            AppTheme.CYBERPUNK -> R.string.theme_cyberpunk
+        }
+    )
+
+    // Homage to Android Developer Options' 7-tap Build Number unlock: tapping the header
+    // 7 times cycles the theme and plays a brief one-shot visual burst when animations are on.
+    private fun handleHeaderTap() {
+        val now = SystemClock.elapsedRealtime()
+        headerTapCount =
+            if (now - lastHeaderTapMs <= EASTER_EGG_WINDOW_MS) headerTapCount + 1 else 1
+        lastHeaderTapMs = now
+        val remaining = EASTER_EGG_TAPS - headerTapCount
+        when {
+            remaining in 1..2 -> {
+                headerView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                showEasterEggToast(
+                    resources.getQuantityString(
+                        R.plurals.easter_egg_countdown,
+                        remaining,
+                        remaining
+                    ),
+                )
+            }
+
+            remaining <= 0 -> {
+                headerTapCount = 0
+                headerView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                val nextTheme = cycleAppTheme()
+                requestTileUpdate()
+                refresh()
+                val msgRes = when (nextTheme) {
+                    AppTheme.MATRIX -> R.string.easter_egg_matrix
+                    AppTheme.CYBERPUNK -> R.string.easter_egg_cyberpunk
+                    AppTheme.DEFAULT -> R.string.easter_egg_default
+                }
+                showEasterEggToast(getString(msgRes))
+                val animScale = Settings.Global.getFloat(
+                    contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                )
+                if (animScale > 0f && nextTheme != AppTheme.DEFAULT) {
+                    showEasterEggOverlay(nextTheme)
+                }
+            }
+        }
+    }
+
+    private fun showEasterEggToast(message: String) {
+        easterEggToast?.cancel()
+        easterEggToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
+    private fun showEasterEggOverlay(theme: AppTheme) {
+        clearEasterEggOverlay()
+        val overlay = EasterEggOverlayView(this, theme) { clearEasterEggOverlay() }
+        easterEggOverlay = overlay
+        rootFrame.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+            ),
+        )
+    }
+
+    private fun clearEasterEggOverlay() {
+        val current = easterEggOverlay ?: return
+        easterEggOverlay = null
+        current.stop()
+        rootFrame.removeView(current)
+    }
+
+    private fun updateMatrixBackground(theme: AppTheme, animScale: Float) {
+        if (theme == AppTheme.MATRIX && isResumed && animScale > 0f) {
+            if (matrixBgView == null) {
+                val bg = MatrixRainBackgroundView(this)
+                matrixBgView = bg
+                rootFrame.addView(
+                    bg,
+                    0,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            matrixBgView?.start()
+            if (crtOverlayView == null) {
+                crtOverlayView = View(this).apply {
+                    background = CrtOverlayDrawable()
+                    isClickable = false
+                    isFocusable = false
+                }
+                rootFrame.addView(
+                    crtOverlayView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        } else {
+            stopMatrixBackground()
+        }
+    }
+
+    private fun stopMatrixBackground() {
+        matrixBgView?.let {
+            matrixBgView = null
+            it.stop()
+            rootFrame.removeView(it)
+        }
+        crtOverlayView?.let {
+            crtOverlayView = null
+            rootFrame.removeView(it)
+        }
+    }
+
+    private fun startCard(title: String) {
+        val cardBg = GradientDrawable().apply {
+            setColor(palette.cardSurface)
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), palette.cardStroke)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBg
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        val header = TextView(this).apply {
+            text = title.uppercase(Locale.getDefault())
+            setTextColor(palette.sectionAccent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            letterSpacing = 0.08f
+            typeface = if (palette.useTerminalTypography) {
+                Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            } else {
+                Typeface.DEFAULT_BOLD
+            }
+            setPadding(dp(2), 0, 0, dp(4))
+        }
+        card.addView(header)
+        contentContainer.addView(card)
+        currentCard = card
+    }
+
+    private fun copyToClipboard(
+        label: String,
+        value: String,
+        toastText: String = getString(R.string.toast_copied, label),
+    ) {
+        getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun buildRowText(
+        label: String,
+        value: String,
+        valueColor: Int,
+        monospace: Boolean,
+        compactMono: Boolean,
+        interactive: Boolean,
+        multilineValue: Boolean = false,
+    ): SpannableStringBuilder {
+        val labelPart = if (multilineValue) "$label\n" else "$label: "
+        val displayValue = if (interactive) "$value ›" else value
+        return SpannableStringBuilder(labelPart + displayValue).apply {
+            setSpan(
+                ForegroundColorSpan(palette.labelMuted),
+                0,
+                labelPart.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            setSpan(
+                RelativeSizeSpan(0.92f),
+                0,
+                labelPart.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            setSpan(
+                ForegroundColorSpan(valueColor),
+                labelPart.length,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            setSpan(
+                StyleSpan(Typeface.BOLD),
+                labelPart.length,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            if (monospace || palette.useTerminalTypography) {
+                setSpan(
+                    TypefaceSpan("monospace"),
+                    labelPart.length,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            if (compactMono) {
+                setSpan(
+                    RelativeSizeSpan(0.88f),
+                    labelPart.length,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+    }
+
+    private fun addRow(
+        label: String,
+        value: String,
+        valueColor: Int = palette.valuePrimary,
+        monospace: Boolean = false,
+        compactMono: Boolean = false,
+        multilineValue: Boolean = false,
+        onClick: (() -> Unit)? = null,
+    ): TextView {
+        val styled = buildRowText(
+            label = label,
+            value = value,
+            valueColor = valueColor,
+            monospace = monospace,
+            compactMono = compactMono,
+            interactive = onClick != null,
+            multilineValue = multilineValue,
+        )
+        val tv = TextView(this).apply {
+            text = styled
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            if (onClick != null) {
+                background = rippleBackground(palette.interactiveRowBg, cornerRadiusDp = 10)
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(42)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(3)
+                    bottomMargin = dp(2)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    onClick()
+                }
+            } else {
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+                isLongClickable = true
+                setOnLongClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    copyToClipboard(label, value)
+                    true
+                }
+            }
+        }
+        (currentCard ?: contentContainer).addView(tv)
+        return tv
+    }
+
+    private fun toggleTileButton(
+        @DrawableRes iconRes: Int,
+        label: String,
+        contentDesc: String,
+        isActive: Boolean,
+        activeBgColor: Int,
+        activeFgColor: Int,
+        endMarginDp: Int,
+        onClick: () -> Unit,
+    ): LinearLayout {
+        val bgColor = if (isActive) activeBgColor else palette.toggleOffBg
+        val fgColor = if (isActive) activeFgColor else palette.btnSecondaryFg
+        val strokeColor = if (isActive) null else palette.toggleOffStroke
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rippleBackground(bgColor, cornerRadiusDp = 18, strokeColor = strokeColor)
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            minimumHeight = dp(52)
+            isClickable = true
+            isFocusable = true
+            contentDescription = contentDesc
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                1f,
+            ).apply {
+                marginEnd = dp(endMarginDp)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
+        }
+        tile.addView(
+            ImageView(this).apply {
+                setImageResource(iconRes)
+                imageTintList = ColorStateList.valueOf(fgColor)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            }
+        )
+        tile.addView(
+            TextView(this).apply {
+                text = label
+                setTextColor(fgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(2)
+                }
+            }
+        )
+        return tile
+    }
+
+    private fun actionButton(
+        label: String,
+        bgColor: Int,
+        fgColor: Int,
+        onClick: () -> Unit,
+    ): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(40)
+            minimumHeight = dp(40)
+            setTextColor(fgColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            background = rippleBackground(bgColor, cornerRadiusDp = 20)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f,
+            )
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
+        }
+
+    private fun shortcutIconButton(
+        @DrawableRes iconRes: Int,
+        contentDesc: String,
+        fgColor: Int,
+        endMarginDp: Int,
+        onClick: () -> Unit,
+    ): ImageButton =
+        ImageButton(this).apply {
+            setImageResource(iconRes)
+            imageTintList = ColorStateList.valueOf(fgColor)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = contentDesc
+            background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 18)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply {
+                marginEnd = dp(endMarginDp)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
+        }
+
+    private fun rippleBackground(
+        bgColor: Int,
+        cornerRadiusDp: Int,
+        strokeColor: Int? = null,
+    ): RippleDrawable {
+        val radius = dp(cornerRadiusDp).toFloat()
+        val content = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = radius
+            if (strokeColor != null) {
+                setStroke(dp(1), strokeColor)
+            }
+        }
+        val mask = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radius
+        }
+        return RippleDrawable(ColorStateList.valueOf(RIPPLE_COLOR), content, mask)
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
+
+    companion object {
+        /** When true, scrolls straight to the diagnostics cards on launch (used by the tile Info button). */
+        const val EXTRA_SCROLL_TO_INFO = "scroll_to_info"
+        private const val REQ_LOCATION_PERMISSION = 1001
+        private const val REQ_AUDIO_PERMISSION = 1002
+        private const val PREF_LOCATION_REQUESTED = "location_perm_requested"
+        private const val PREF_AUDIO_REQUESTED = "audio_perm_requested"
+        private const val LOCKDOWN_ARM_TIMEOUT_MS = 3_000L
+        private const val BATTERY_DETAIL_REFRESH_MS = 10_000L
+        private const val THERMAL_HEADROOM_CACHE_MS = 10_000L
+        private const val THERMAL_FORECAST_SEC = 10
+        private const val EASTER_EGG_TAPS = 7
+        private const val EASTER_EGG_WINDOW_MS = 2_500L
+    }
+}
