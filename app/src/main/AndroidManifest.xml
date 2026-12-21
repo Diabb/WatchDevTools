@@ -43,10 +43,11 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- singleTask clears system Settings activities stacked above DevTools on relaunch. -->
         <activity
             android:name=".DeviceInfoActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault">
             <intent-filter>
