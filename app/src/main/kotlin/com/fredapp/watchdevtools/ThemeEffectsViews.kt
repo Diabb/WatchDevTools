@@ -7,8 +7,13 @@ package com.fredapp.watchdevtools
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.View
@@ -65,7 +70,7 @@ internal class MatrixRainBackgroundView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val cols = 11
+        val cols = 13
         val colW = w / cols
         val step = paint.textSize * 1.25f
         val cycleH = h + step * 6
@@ -78,8 +83,8 @@ internal class MatrixRainBackgroundView(context: Context) : View(context) {
                 if (y < -step || y > h + step) continue
                 val glyphIdx = (tick + c * 5 + t * 11) and 0x1F
                 val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
-                paint.color = if (t == 0) 0xFF98FFAD.toInt() else 0xFF00E676.toInt()
-                paint.alpha = if (t == 0) 118 else (84 - t * 16).coerceAtLeast(18)
+                paint.color = if (t == 0) 0xFFE8FFF0.toInt() else 0xFF00E676.toInt()
+                paint.alpha = if (t == 0) 170 else (84 - t * 16).coerceAtLeast(18)
                 canvas.drawText(ch, c * colW + colW * 0.25f, y, paint)
             }
         }
@@ -157,4 +162,47 @@ internal class EasterEggOverlayView(
         }
         postInvalidateOnAnimation()
     }
+}
+
+/**
+ * Static CRT overlay (scanlines + edge vignette) drawn on top of the content while the
+ * Matrix theme is active. Pure Drawable: zero per-frame cost, touch-transparent.
+ */
+internal class CrtOverlayDrawable : Drawable() {
+    private val linePaint = Paint().apply { color = 0x14000000 }
+    private val vignettePaint = Paint()
+
+    override fun draw(canvas: Canvas) {
+        val w = bounds.width()
+        val h = bounds.height()
+        if (w <= 0 || h <= 0) return
+        val fw = w.toFloat()
+        var y = 0
+        while (y < h) {
+            canvas.drawRect(0f, y.toFloat(), fw, y + 1f, linePaint)
+            y += 4
+        }
+        val radius = maxOf(fw, h.toFloat()) * 0.75f
+        vignettePaint.shader = RadialGradient(
+            fw / 2f,
+            h / 2f,
+            radius,
+            0x00000000,
+            0x55000000,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, fw, h.toFloat(), vignettePaint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+        linePaint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        linePaint.colorFilter = colorFilter
+        vignettePaint.colorFilter = colorFilter
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
