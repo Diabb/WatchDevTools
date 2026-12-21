@@ -11,32 +11,32 @@
     <!-- Title pill indicator -->
     <path
         android:fillColor="#FFA8C7FA"
-        android:pathData="M68,26h56a4,4 0 0,1 4,4v0a4,4 0 0,1 -4,4h-56a4,4 0 0,1 -4,-4v0a4,4 0 0,1 4,-4Z" />
-    <!-- Primary ADB Wi-Fi pill button -->
+        android:pathData="M68,24h56a4,4 0 0,1 4,4v0a4,4 0 0,1 -4,4h-56a4,4 0 0,1 -4,-4v0a4,4 0 0,1 4,-4Z" />
+    <!-- Top row: ADB Wi-Fi (ON), Stay awake (ON), Animations (1x) -->
     <path
         android:fillColor="#FFB34700"
-        android:pathData="M42,48h108a20,20 0 0,1 20,20v0a20,20 0 0,1 -20,20h-108a20,20 0 0,1 -20,-20v0a20,20 0 0,1 20,-20Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M66,64h60a4,4 0 0,1 4,4v0a4,4 0 0,1 -4,4h-60a4,4 0 0,1 -4,-4v0a4,4 0 0,1 4,-4Z" />
-    <!-- 4-button Material 3 action group (Stay awake, Wi-Fi, BT, Dev) -->
+        android:pathData="M34,46h24a12,12 0 0,1 12,12v14a12,12 0 0,1 -12,12h-24a12,12 0 0,1 -12,-12v-14a12,12 0 0,1 12,-12Z" />
     <path
         android:fillColor="#FF1B5E20"
-        android:pathData="M34,98h14a14,14 0 0,1 14,14v4a14,14 0 0,1 -14,14h-14a14,14 0 0,1 -14,-14v-4a14,14 0 0,1 14,-14Z" />
-    <path
-        android:fillColor="#FF004A77"
-        android:pathData="M78,98h6a14,14 0 0,1 14,14v4a14,14 0 0,1 -14,14h-6a14,14 0 0,1 -14,-14v-4a14,14 0 0,1 14,-14Z" />
-    <path
-        android:fillColor="#FF004A77"
-        android:pathData="M114,98h6a14,14 0 0,1 14,14v4a14,14 0 0,1 -14,14h-6a14,14 0 0,1 -14,-14v-4a14,14 0 0,1 14,-14Z" />
+        android:pathData="M84,46h24a12,12 0 0,1 12,12v14a12,12 0 0,1 -12,12h-24a12,12 0 0,1 -12,-12v-14a12,12 0 0,1 12,-12Z" />
     <path
         android:fillColor="#FF282A2D"
-        android:pathData="M150,98h8a14,14 0 0,1 14,14v4a14,14 0 0,1 -14,14h-8a14,14 0 0,1 -14,-14v-4a14,14 0 0,1 14,-14Z" />
+        android:pathData="M141,46h10a19,19 0 0,1 19,19v0a19,19 0 0,1 -19,19h-10a19,19 0 0,1 -19,-19v0a19,19 0 0,1 19,-19Z" />
+    <!-- Bottom row: Wi-Fi (ON), Bluetooth (ON), Dev options -->
+    <path
+        android:fillColor="#FF004A77"
+        android:pathData="M41,92h10a19,19 0 0,1 19,19v0a19,19 0 0,1 -19,19h-10a19,19 0 0,1 -19,-19v0a19,19 0 0,1 19,-19Z" />
+    <path
+        android:fillColor="#FF004A77"
+        android:pathData="M91,92h10a19,19 0 0,1 19,19v0a19,19 0 0,1 -19,19h-10a19,19 0 0,1 -19,-19v0a19,19 0 0,1 19,-19Z" />
+    <path
+        android:fillColor="#FF282A2D"
+        android:pathData="M141,92h10a19,19 0 0,1 19,19v0a19,19 0 0,1 -19,19h-10a19,19 0 0,1 -19,-19v0a19,19 0 0,1 19,-19Z" />
     <!-- Bottom edge button (Info) -->
     <path
         android:fillColor="#FF282A2D"
-        android:pathData="M56,146h80a16,16 0 0,1 16,16v2a16,16 0 0,1 -16,16h-80a16,16 0 0,1 -16,-16v-2a16,16 0 0,1 16,-16Z" />
+        android:pathData="M56,144h80a16,16 0 0,1 16,16v2a16,16 0 0,1 -16,16h-80a16,16 0 0,1 -16,-16v-2a16,16 0 0,1 16,-16Z" />
     <path
         android:fillColor="#FFE3E3E3"
-        android:pathData="M80,160h32a3,3 0 0,1 3,3v0a3,3 0 0,1 -3,3h-32a3,3 0 0,1 -3,-3v0a3,3 0 0,1 3,-3Z" />
+        android:pathData="M80,158h32a3,3 0 0,1 3,3v0a3,3 0 0,1 -3,3h-32a3,3 0 0,1 -3,-3v0a3,3 0 0,1 3,-3Z" />
 </vector>

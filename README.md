@@ -27,8 +27,14 @@ Watch button double-press, or one swipe away in the tile carousel.
   read-only row to copy its value) organized into 5 cards (plus a contextual **Lockdown** button
   under the quick controls whenever ADB or custom animations are active):
     - **Network**: active transport, VPN status, Wi-Fi SSID (when location permission & location
-      services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP
-      proxy (when configured), and Wi-Fi RSSI / link speed / band + channel
+      services are enabled), IPv4 (also tap the header badge to copy), IPv6, gateway, DNS, Private
+      DNS (`LinkProperties`), active HTTP proxy (when configured), and Wi-Fi RSSI / link speed /
+      band + channel
+    - **Sensors**: on-demand ambient sound meter (`~dB` + peak + live bar via `AudioRecord`; tap
+      the level row while running to reset the peak; stopped automatically in `onPause()`) and
+      on-demand **Live** permission-free sensor readings (barometer `hPa` + estimated altitude,
+      ambient light `lux`, compass heading + magnetic field `µT`, off-body wrist status,
+      accelerometer `g`, gyroscope `°/s` — all stopped automatically in `onPause()`)
     - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), power
       saver indicator (when active), health, temperature, **Thermal** throttling status + headroom
       (`PowerManager`), voltage, instant current (`mA`), and charge counter (`mAh`, when
@@ -38,14 +44,10 @@ Watch button double-press, or one swipe away in the tile carousel.
       version, build, supported ABIs, kernel release, display resolution/DPI/refresh rate/shape,
       font scale + screen timeout, NFC state + shortcut, hardware Keystore/KeyMint/StrongBox, boot
       count)
-    - **Sensors**: on-demand ambient sound meter (`~dB` + peak + live bar via `AudioRecord`, stopped
-      automatically in `onPause()`) and on-demand **Live** permission-free sensor readings
-      (barometer `hPa` + estimated altitude, ambient light `lux`, compass heading + magnetic field
-      `µT`, off-body wrist status, accelerometer `g`, gyroscope `°/s` — all stopped automatically in
-      `onPause()`)
-    - **App**: `WRITE_SECURE_SETTINGS` grant status (and `ADB USB` warning when enabled), theme
-      switcher (**Default** / **Matrix** with live Matrix rain background / **Cyberpunk**, also
-      cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, and app version
+    - **App**: `WRITE_SECURE_SETTINGS` grant status (tap to copy the `pm grant` command when not
+      granted; plus `ADB USB` warning when active), theme switcher (**Default** / **Matrix** with
+      live Matrix rain background / **Cyberpunk**, also cycleable via a 7-tap Easter egg on the
+      header), **Header IP** toggle, and app version
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and
   Bluetooth settings, plus an **About** button at the bottom
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled

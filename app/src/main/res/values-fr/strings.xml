@@ -128,4 +128,6 @@
     <string name="info_wrist_off">Posée</string>
     <string name="info_label_accel">Accél.</string>
     <string name="info_label_gyro">Gyro</string>
+    <string name="toast_grant_cmd_copied">Commande pm grant copiée</string>
+    <string name="toast_sound_peak_reset">Pic réinitialisé</string>
 </resources>
