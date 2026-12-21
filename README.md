@@ -187,17 +187,17 @@ WatchDevTools/
 │       ├── main/
 │       │   ├── AndroidManifest.xml      # Permissions, activities, Wear OS tile service
 │       │   ├── kotlin/com/fredapp/watchdevtools/
-│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 5 diagnostic cards)
+│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (singleTask, 3×2 controls + 5 diagnostic cards)
 │       │   │   ├── DevOptionsTileService.kt   # Material 3 Wear OS tile + LoadAction toggles
 │       │   │   ├── DevSettings.kt             # Themes, palettes, Settings.Global snapshot & toggles
 │       │   │   ├── FormatUtils.kt             # Pure formatters (battery, uptime, wifi channel, ~dB, vulkan, keystore, compass, barometer, gyro)
 │       │   │   ├── LaunchDevOptionsActivity.kt# No-UI trampoline for allowlisted Settings actions
 │       │   │   ├── LiveSensorsMonitor.kt      # On-demand permission-free live sensor monitor (baro, light, compass, wrist, accel, gyro)
 │       │   │   ├── NetworkDiagnostics.kt      # LinkProperties / NetworkInterface address collection
-│       │   │   ├── SoundMeter.kt              # On-demand AudioRecord ambient ~dB worker
+│       │   │   ├── SoundMeter.kt              # On-demand AudioRecord ambient ~dB + peak worker
 │       │   │   └── ThemeEffectsViews.kt       # Matrix rain background & 7-tap Easter egg Canvas views
 │       │   └── res/
-│       │       ├── drawable/            # Vector icons & tile preview
+│       │       ├── drawable/            # 10 vector icons & 3×2 tile preview
 │       │       ├── mipmap-anydpi/       # Adaptive launcher icon
 │       │       ├── values/strings.xml   # English strings
 │       │       ├── values-fr/strings.xml# French strings
@@ -208,8 +208,13 @@ WatchDevTools/
 ├── gradle/
 │   ├── libs.versions.toml               # Version catalog
 │   └── wrapper/                         # Gradle wrapper
-├── build.gradle.kts
+├── build.gradle.kts                     # Root Gradle config (redirects Windows build dir out of OneDrive)
+├── COLLABORATORS.md
 ├── gradle.properties
+├── gradlew
+├── gradlew.bat
+├── LICENSE
+├── README.md
 └── settings.gradle.kts
 ```
 
@@ -219,6 +224,8 @@ WatchDevTools/
 - **Compile SDK:** 36
 - **Target SDK:** 36
 - **Language:** Kotlin
+- **Build toolchain:** AGP 9.5.3 · Gradle 9.9.4 · Java 17
+- **Dependencies:** Wear Tiles 1.6.2, ProtoLayout & ProtoLayout Material 3 1.4.2, JUnit 4.13.2
 - **Architecture:** Wear OS ProtoLayout Material 3 (`Material3TileService`)
 - **Tested on:** Samsung Galaxy Watch6 Classic LTE SM-R965F, Galaxy Watch7 SM-R960
 
@@ -234,7 +241,8 @@ WatchDevTools/
   (`isMinifyEnabled = true`, `isShrinkResources = true`) are enabled for release builds
 - Privileged `Settings.Global` toggles run inside `DevOptionsTileService` via ProtoLayout
   `LoadAction` (protected by `BIND_TILE_PROVIDER`); `LaunchDevOptionsActivity` (NoDisplay theme)
-  only opens allowlisted Settings screens, and `DeviceInfoActivity` displays live diagnostics
+  only opens allowlisted Settings screens, and `DeviceInfoActivity` (`singleTask`, keeps screen
+  awake only during active mic/live sensor measurements) displays live diagnostics
 
 ## Package
 
