@@ -124,13 +124,15 @@ private val MATRIX_PALETTE = ThemePalette(
     useTerminalTypography = true,
 )
 
+// Translucent cards let the low-FPS aurora background drift subtly behind them,
+// mirroring the Matrix theme approach.
 private val CYBERPUNK_PALETTE = ThemePalette(
     headerText = 0xFF00F0FF.toInt(),
-    cardSurface = 0xFF120B1E.toInt(),
+    cardSurface = 0xD6120B1E.toInt(),
     cardStroke = 0xFF3F2260.toInt(),
-    interactiveRowBg = 0xFF1D1330.toInt(),
+    interactiveRowBg = 0xE61D1330.toInt(),
     sectionAccent = 0xFF00F0FF.toInt(),
-    badgeBg = 0xFF140D29.toInt(),
+    badgeBg = 0xE6140D29.toInt(),
     badgeStroke = 0xFF6E299E.toInt(),
     labelMuted = 0xFFB39DDB.toInt(),
     valuePrimary = 0xFFF5EEFF.toInt(),
