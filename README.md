@@ -195,7 +195,7 @@ WatchDevTools/
 │       │   │   ├── LiveSensorsMonitor.kt      # On-demand permission-free live sensor monitor (baro, light, compass, wrist, accel, gyro)
 │       │   │   ├── NetworkDiagnostics.kt      # LinkProperties / NetworkInterface address collection
 │       │   │   ├── SoundMeter.kt              # On-demand AudioRecord ambient ~dB + peak worker
-│       │   │   └── ThemeEffectsViews.kt       # Matrix rain background & 7-tap Easter egg Canvas views
+│       │   │   └── ThemeEffectsViews.kt       # Matrix rain/CRT, Cyberpunk aurora & 7-tap Easter egg Canvas views
 │       │   └── res/
 │       │       ├── drawable/            # 10 vector icons & 3×2 tile preview
 │       │       ├── mipmap-anydpi/       # Adaptive launcher icon

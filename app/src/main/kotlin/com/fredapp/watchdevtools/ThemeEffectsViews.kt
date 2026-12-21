@@ -6,11 +6,14 @@ package com.fredapp.watchdevtools
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
@@ -168,36 +171,51 @@ internal class EasterEggOverlayView(
 
 /**
  * Static CRT overlay (scanlines + edge vignette) drawn on top of the content while the
- * Matrix theme is active. Pure Drawable: zero per-frame cost, touch-transparent.
+ * Matrix theme is active. Shaders are built in [onBoundsChange] so [draw] stays allocation-free
+ * and touch-transparent.
  */
 internal class CrtOverlayDrawable : Drawable() {
-    private val linePaint = Paint().apply { color = 0x14000000 }
+    private val linePaint = Paint().apply {
+        val pattern = Bitmap.createBitmap(1, 4, Bitmap.Config.ARGB_8888).apply {
+            setPixel(0, 0, 0x14000000)
+        }
+        shader = BitmapShader(pattern, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+    }
     private val vignettePaint = Paint()
+
+    override fun onBoundsChange(bounds: Rect) {
+        super.onBoundsChange(bounds)
+        val fw = bounds.width().toFloat()
+        val fh = bounds.height().toFloat()
+        if (fw <= 0f || fh <= 0f) {
+            vignettePaint.shader = null
+            return
+        }
+        vignettePaint.shader = RadialGradient(
+            fw / 2f,
+            fh / 2f,
+            maxOf(fw, fh) * 0.75f,
+            0x00000000,
+            0x55000000,
+            Shader.TileMode.CLAMP,
+        )
+    }
 
     override fun draw(canvas: Canvas) {
         val w = bounds.width()
         val h = bounds.height()
         if (w <= 0 || h <= 0) return
         val fw = w.toFloat()
-        var y = 0
-        while (y < h) {
-            canvas.drawRect(0f, y.toFloat(), fw, y + 1f, linePaint)
-            y += 4
+        val fh = h.toFloat()
+        canvas.drawRect(0f, 0f, fw, fh, linePaint)
+        if (vignettePaint.shader != null) {
+            canvas.drawRect(0f, 0f, fw, fh, vignettePaint)
         }
-        val radius = maxOf(fw, h.toFloat()) * 0.75f
-        vignettePaint.shader = RadialGradient(
-            fw / 2f,
-            h / 2f,
-            radius,
-            0x00000000,
-            0x55000000,
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, fw, h.toFloat(), vignettePaint)
     }
 
     override fun setAlpha(alpha: Int) {
         linePaint.alpha = alpha
+        vignettePaint.alpha = alpha
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
