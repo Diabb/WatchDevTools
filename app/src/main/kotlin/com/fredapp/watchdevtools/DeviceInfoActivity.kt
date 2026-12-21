@@ -56,6 +56,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -65,6 +66,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.wear.tiles.TileService
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -99,9 +101,6 @@ class DeviceInfoActivity : Activity() {
     private val hasMicrophone: Boolean by lazy {
         packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)
     }
-    private val hasNfc: Boolean by lazy {
-        packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)
-    }
     private val hardwareFeatures: HardwareFeatureSummary by lazy { readHardwareFeatureSummary() }
     private val soundMeter: SoundMeter by lazy {
         SoundMeter(
@@ -110,6 +109,7 @@ class DeviceInfoActivity : Activity() {
                 if (isResumed) updateSoundMeterUi(db, peak)
             },
             onUnavailable = {
+                syncKeepScreenOn()
                 if (!isResumed) return@SoundMeter
                 Toast.makeText(this, getString(R.string.toast_sound_mic_busy), Toast.LENGTH_SHORT)
                     .show()
@@ -135,7 +135,6 @@ class DeviceInfoActivity : Activity() {
     private var liveWristView: TextView? = null
     private var liveAccelView: TextView? = null
     private var liveGyroView: TextView? = null
-    private var liveStepsView: TextView? = null
     private var systemDetailsExpanded = false
     private var scrollToInfoPending = false
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -382,6 +381,7 @@ class DeviceInfoActivity : Activity() {
             REQ_AUDIO_PERMISSION -> {
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                     soundMeter.start()
+                    syncKeepScreenOn()
                 }
                 refresh()
             }
@@ -431,10 +431,10 @@ class DeviceInfoActivity : Activity() {
 
         renderQuickControls(flags, onText, offText, animScaleLabel)
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
-        renderAdbCard(flags, onText, offText, netAddrs)
+        renderAdbCard(flags)
         renderBatteryCard(none, onText)
         renderSystemCard(onText, offText)
-        renderSensorsCard(none)
+        renderSensorsCard()
         renderAppCard(flags, none, onText, offText)
 
         if (!scrollToInfoPending && savedScrollY > 0) {
@@ -676,12 +676,7 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
-    private fun renderAdbCard(
-        flags: DevFlagsSnapshot,
-        onText: String,
-        offText: String,
-        netAddrs: NetworkAddresses,
-    ) {
+    private fun renderAdbCard(flags: DevFlagsSnapshot) {
         startCard(getString(R.string.info_section_adb))
         addRow(
             "WRITE_SECURE",
@@ -871,7 +866,7 @@ class DeviceInfoActivity : Activity() {
                 fontScaleText
             }
             addRow(getString(R.string.info_label_font_timeout), fontTimeout)
-            if (hasNfc) {
+            if (hardwareFeatures.hasNfc) {
                 val nfcEnabled =
                     getSystemService(NfcManager::class.java)?.defaultAdapter?.isEnabled == true
                 addRow(
@@ -931,47 +926,6 @@ class DeviceInfoActivity : Activity() {
             null
         }
         addRow(getString(R.string.info_label_version), versionName ?: none)
-        val cacheBytes = dirSize(cacheDir) + dirSize(codeCacheDir)
-        addRow(
-            getString(R.string.info_label_cache),
-            "${formatBytes(cacheBytes)} · ${getString(R.string.info_cache_clear)}",
-            valueColor = palette.sectionAccent,
-        ) {
-            clearAppCache()
-        }
-    }
-
-    private fun dirSize(dir: java.io.File?): Long {
-        if (dir == null || !dir.exists()) return 0L
-        var total = 0L
-        val files = dir.listFiles() ?: return 0L
-        for (f in files) {
-            total += if (f.isDirectory) dirSize(f) else f.length()
-        }
-        return total
-    }
-
-    private fun formatBytes(bytes: Long): String =
-        when {
-            bytes >= 1024 * 1024 -> String.format(
-                Locale.US,
-                "%.1f\u00A0MB",
-                bytes / (1024.0 * 1024.0)
-            )
-
-            bytes >= 1024 -> String.format(Locale.US, "%.1f\u00A0kB", bytes / 1024.0)
-            else -> "$bytes\u00A0B"
-        }
-
-    private fun clearAppCache() {
-        try {
-            cacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            codeCacheDir.listFiles()?.forEach { it.deleteRecursively() }
-            Toast.makeText(this, R.string.toast_cache_cleared, Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            // Cache clear is best-effort
-        }
-        refresh()
     }
 
     private fun renderThermalRow() {
@@ -1080,6 +1034,7 @@ class DeviceInfoActivity : Activity() {
     private fun startOrRequestSoundMeter() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             soundMeter.start()
+            syncKeepScreenOn()
             refresh()
             return
         }
@@ -1096,6 +1051,7 @@ class DeviceInfoActivity : Activity() {
         soundMeterValueView = null
         soundMeterFillView = null
         soundMeterFillDrawable = null
+        syncKeepScreenOn()
     }
 
     private fun updateSoundMeterUi(db: Double, peak: Double) {
@@ -1122,9 +1078,8 @@ class DeviceInfoActivity : Activity() {
     private fun soundLevelFraction(db: Double): Float =
         (db / 100.0).coerceIn(0.02, 1.0).toFloat()
 
-    // Combines on-demand mic dB & live sensors with the static hardware sensor table
-    // (SensorManager.getSensorList opens no active listeners, so zero idle battery impact).
-    private fun renderSensorsCard(none: String) {
+    // On-demand mic dB meter and permission-free live sensors; all listeners stop in onPause().
+    private fun renderSensorsCard() {
         startCard(getString(R.string.info_section_sensors))
         renderSoundMeterRows()
         renderLiveSensorsRows()
@@ -1142,6 +1097,7 @@ class DeviceInfoActivity : Activity() {
                 stopLiveSensors()
             } else {
                 liveSensors.start()
+                syncKeepScreenOn()
             }
             refresh()
         }
@@ -1171,9 +1127,6 @@ class DeviceInfoActivity : Activity() {
         if (sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null) {
             liveGyroView = addRow(getString(R.string.info_label_gyro), waiting, monospace = true)
         }
-        if (sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null) {
-            liveStepsView = addRow(getString(R.string.info_label_steps), waiting, monospace = true)
-        }
         if (liveSensors.snapshot.hasAnyValue) {
             updateLiveSensorsUi(liveSensors.snapshot)
         }
@@ -1182,6 +1135,17 @@ class DeviceInfoActivity : Activity() {
     private fun stopLiveSensors() {
         liveSensors.stop()
         clearLiveSensorViews()
+        syncKeepScreenOn()
+    }
+
+    private fun syncKeepScreenOn() {
+        // Keep the display awake only during active live measurements so the watch timeout
+        // does not interrupt them, with zero battery impact while idle.
+        if (soundMeter.isRunning || liveSensors.isRunning) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     private fun clearLiveSensorViews() {
@@ -1191,77 +1155,67 @@ class DeviceInfoActivity : Activity() {
         liveWristView = null
         liveAccelView = null
         liveGyroView = null
-        liveStepsView = null
+    }
+
+    private fun updateLiveRow(
+        view: TextView?,
+        @StringRes labelRes: Int,
+        value: String,
+        valueColor: Int = palette.valuePrimary,
+        monospace: Boolean = true,
+    ) {
+        view?.text = buildRowText(
+            label = getString(labelRes),
+            value = value,
+            valueColor = valueColor,
+            monospace = monospace,
+            compactMono = false,
+            interactive = false,
+        )
     }
 
     private fun updateLiveSensorsUi(snapshot: LiveSensorSnapshot) {
         val waiting = getString(R.string.info_live_waiting)
-        liveBaroView?.text = buildRowText(
-            label = getString(R.string.info_label_barometer),
-            value = if (snapshot.pressureHpa != null && snapshot.altitudeMeters != null) {
+        updateLiveRow(
+            liveBaroView,
+            R.string.info_label_barometer,
+            if (snapshot.pressureHpa != null && snapshot.altitudeMeters != null) {
                 formatBarometerReading(snapshot.pressureHpa, snapshot.altitudeMeters)
             } else {
                 waiting
             },
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
         )
-        liveLightView?.text = buildRowText(
-            label = getString(R.string.info_label_light),
-            value = snapshot.lightLux?.let { String.format(Locale.US, "%.0f\u00A0lux", it) }
-                ?: waiting,
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
+        updateLiveRow(
+            liveLightView,
+            R.string.info_label_light,
+            snapshot.lightLux?.let { String.format(Locale.US, "%.0f\u00A0lux", it) } ?: waiting,
         )
-        liveCompassView?.text = buildRowText(
-            label = getString(R.string.info_label_compass),
-            value = formatCompassReading(snapshot.azimuthDeg, snapshot.magneticUt) ?: waiting,
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
+        updateLiveRow(
+            liveCompassView,
+            R.string.info_label_compass,
+            formatCompassReading(snapshot.azimuthDeg, snapshot.magneticUt) ?: waiting,
         )
-        val wristValue = when (snapshot.onWrist) {
+        val (wristText, wristColor) = when (snapshot.onWrist) {
             true -> getString(R.string.info_wrist_on) to palette.statusPositive
             false -> getString(R.string.info_wrist_off) to palette.statusWarning
             null -> waiting to palette.valuePrimary
         }
-        liveWristView?.text = buildRowText(
-            label = getString(R.string.info_label_wrist),
-            value = wristValue.first,
-            valueColor = wristValue.second,
+        updateLiveRow(
+            liveWristView,
+            R.string.info_label_wrist,
+            wristText,
+            valueColor = wristColor,
             monospace = false,
-            compactMono = false,
-            interactive = false,
         )
-        liveAccelView?.text = buildRowText(
-            label = getString(R.string.info_label_accel),
-            value = snapshot.accelG?.let { String.format(Locale.US, "%.2f\u00A0g", it) } ?: waiting,
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
+        updateLiveRow(
+            liveAccelView,
+            R.string.info_label_accel,
+            snapshot.accelG?.let { String.format(Locale.US, "%.2f\u00A0g", it) } ?: waiting,
         )
-        liveGyroView?.text = buildRowText(
-            label = getString(R.string.info_label_gyro),
-            value = snapshot.gyroDps?.let { String.format(Locale.US, "%.1f\u00A0°/s", it) }
-                ?: waiting,
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
-        )
-        liveStepsView?.text = buildRowText(
-            label = getString(R.string.info_label_steps),
-            value = snapshot.steps?.let { String.format(Locale.US, "%.0f", it) } ?: waiting,
-            valueColor = palette.valuePrimary,
-            monospace = true,
-            compactMono = false,
-            interactive = false,
+        updateLiveRow(
+            liveGyroView,
+            R.string.info_label_gyro,
+            snapshot.gyroDps?.let { String.format(Locale.US, "%.1f\u00A0°/s", it) } ?: waiting,
         )
     }
 
@@ -1269,8 +1223,11 @@ class DeviceInfoActivity : Activity() {
         var vulkanVersion: String? = null
         var keystoreVersion: Int? = null
         var hasStrongBox = false
+        var hasNfc = false
         for (feature in packageManager.systemAvailableFeatures) {
             when (feature.name) {
+                PackageManager.FEATURE_NFC -> hasNfc = true
+
                 PackageManager.FEATURE_VULKAN_HARDWARE_VERSION ->
                     vulkanVersion = formatVulkanVersion(feature.version)
 
@@ -1284,12 +1241,14 @@ class DeviceInfoActivity : Activity() {
         val keystoreLabel = keystoreVersion?.let { formatKeystoreLabel(it, hasStrongBox) }
             ?: if (hasStrongBox) "StrongBox" else null
         return HardwareFeatureSummary(
+            hasNfc = hasNfc,
             vulkanVersion = vulkanVersion,
             keystoreLabel = keystoreLabel,
         )
     }
 
     private data class HardwareFeatureSummary(
+        val hasNfc: Boolean,
         val vulkanVersion: String?,
         val keystoreLabel: String?,
     )
@@ -1785,7 +1744,6 @@ class DeviceInfoActivity : Activity() {
         valueColor: Int = palette.valuePrimary,
         monospace: Boolean = false,
         compactMono: Boolean = false,
-        hapticOnTap: Boolean = true,
         onClick: (() -> Unit)? = null,
     ): TextView {
         val styled = buildRowText(
@@ -1815,9 +1773,7 @@ class DeviceInfoActivity : Activity() {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    if (hapticOnTap) {
-                        it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    }
+                    it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     onClick()
                 }
             } else {

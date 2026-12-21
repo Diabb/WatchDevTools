@@ -21,7 +21,6 @@ internal data class LiveSensorSnapshot(
     val onWrist: Boolean? = null,
     val accelG: Float? = null,
     val gyroDps: Float? = null,
-    val steps: Float? = null,
 ) {
     val hasAnyValue: Boolean
         get() = pressureHpa != null ||
@@ -30,13 +29,12 @@ internal data class LiveSensorSnapshot(
                 magneticUt != null ||
                 onWrist != null ||
                 accelG != null ||
-                gyroDps != null ||
-                steps != null
+                gyroDps != null
 }
 
 /**
  * On-demand live monitor for permission-free watch sensors (barometer, ambient light,
- * compass/magnetometer, off-body wrist detection, and accelerometer).
+ * compass/magnetometer, off-body wrist detection, accelerometer, and gyroscope).
  *
  * Registers listeners only while started and unregisters them immediately on [stop] so
  * idle battery impact stays zero. All callbacks run on [mainHandler].
@@ -120,15 +118,13 @@ internal class LiveSensorsMonitor(
                 }
 
                 Sensor.TYPE_GYROSCOPE -> {
-                    val x = event.values[0]
-                    val y = event.values[1]
-                    val z = event.values[2]
-                    val dps = sqrt(x * x + y * y + z * z)
-                    snapshot = snapshot.copy(gyroDps = dps)
-                }
-
-                Sensor.TYPE_STEP_COUNTER -> {
-                    snapshot = snapshot.copy(steps = event.values[0])
+                    snapshot = snapshot.copy(
+                        gyroDps = gyroMagnitudeDps(
+                            event.values[0],
+                            event.values[1],
+                            event.values[2],
+                        ),
+                    )
                 }
             }
             scheduleEmit(immediate)
@@ -184,7 +180,6 @@ internal class LiveSensorsMonitor(
             Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT,
             Sensor.TYPE_ACCELEROMETER,
             Sensor.TYPE_GYROSCOPE,
-            Sensor.TYPE_STEP_COUNTER,
         )
     }
 }

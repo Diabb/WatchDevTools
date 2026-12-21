@@ -127,9 +127,5 @@
     <string name="info_wrist_on">On wrist</string>
     <string name="info_wrist_off">Off body</string>
     <string name="info_label_accel">Accel</string>
-    <string name="info_label_cache">Cache</string>
-    <string name="info_cache_clear">Clear</string>
-    <string name="toast_cache_cleared">Cache cleared</string>
     <string name="info_label_gyro">Gyro</string>
-    <string name="info_label_steps">Steps</string>
 </resources>

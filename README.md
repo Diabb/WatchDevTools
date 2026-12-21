@@ -42,11 +42,11 @@ Watch button double-press, or one swipe away in the tile carousel.
     - **Sensors**: on-demand ambient sound meter (`~dB` + peak + live bar via `AudioRecord`, stopped
       automatically in `onPause()`) and on-demand **Live** permission-free sensor readings
       (barometer `hPa` + estimated altitude, ambient light `lux`, compass heading + magnetic field
-      `µT`, off-body wrist status, accelerometer `g`, gyroscope `°/s`, step counter — all stopped
-      automatically in `onPause()`)
+      `µT`, off-body wrist status, accelerometer `g`, gyroscope `°/s` — all stopped automatically in
+      `onPause()`)
     - **App**: theme switcher (**Default** / **Matrix** with live Matrix rain background /
-      **Cyberpunk**, also cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, app
-      version, and cache size + clear
+      **Cyberpunk**, also cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, and
+      app version
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and
   Bluetooth settings, plus compact **Refresh** and **About** bottom buttons
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
@@ -61,7 +61,6 @@ Watch button double-press, or one swipe away in the tile carousel.
 - `RECORD_AUDIO` *(optional)*: requested on demand only when tapping **Mic → Measure (~dB)** in the
   **Sensors** card; audio is processed in memory for RMS dB estimation only (never saved or
   transmitted) and released immediately on stop or `onPause()`
-- `VIBRATE`: normal install-time permission (no runtime prompt)
 - `WRITE_SECURE_SETTINGS` *(optional)*: granted once via ADB (`pm grant`) to enable 1-tap
   `ADB Wi-Fi`, `Stay awake`, and `Animations` toggling; never prompts at runtime and falls back
   cleanly if omitted
@@ -191,7 +190,7 @@ WatchDevTools/
 │       │   │   ├── DevSettings.kt             # Themes, palettes, Settings.Global snapshot & toggles
 │       │   │   ├── FormatUtils.kt             # Pure formatters (battery, MAC, uptime, wifi channel, ~dB, vulkan, keystore, compass, barometer)
 │       │   │   ├── LaunchDevOptionsActivity.kt# No-UI trampoline for allowlisted Settings actions
-│       │   │   ├── LiveSensorsMonitor.kt      # On-demand permission-free live sensor monitor (baro, light, compass, wrist, accel, gyro, steps)
+│       │   │   ├── LiveSensorsMonitor.kt      # On-demand permission-free live sensor monitor (baro, light, compass, wrist, accel, gyro)
 │       │   │   ├── NetworkDiagnostics.kt      # LinkProperties / NetworkInterface address collection
 │       │   │   ├── SoundMeter.kt              # On-demand AudioRecord ambient ~dB worker
 │       │   │   └── ThemeEffectsViews.kt       # Matrix rain background & 7-tap Easter egg Canvas views

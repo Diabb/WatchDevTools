@@ -212,7 +212,7 @@ class FormatUtilsTest {
         assertEquals("47\u00A0µT", formatCompassReading(null, 47.2f))
         assertNull(formatCompassReading(null, null))
         assertEquals("1013.3\u00A0hPa (~42\u00A0m)", formatBarometerReading(1013.25f, 42.1f))
+        assertEquals(0f, gyroMagnitudeDps(0f, 0f, 0f), 0.001f)
+        assertEquals(180f, gyroMagnitudeDps(Math.PI.toFloat(), 0f, 0f), 0.01f)
     }
-
-
 }

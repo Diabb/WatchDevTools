@@ -129,9 +129,5 @@
     <string name="info_wrist_on">Portée</string>
     <string name="info_wrist_off">Posée</string>
     <string name="info_label_accel">Accél.</string>
-    <string name="info_label_cache">Cache</string>
-    <string name="info_cache_clear">Vider</string>
-    <string name="toast_cache_cleared">Cache vidé</string>
     <string name="info_label_gyro">Gyro</string>
-    <string name="info_label_steps">Pas</string>
 </resources>
