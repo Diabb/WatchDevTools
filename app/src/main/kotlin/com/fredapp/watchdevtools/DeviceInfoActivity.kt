@@ -61,7 +61,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -253,7 +252,6 @@ class DeviceInfoActivity : Activity() {
             setPadding(0, dp(2), 0, dp(2))
             isClickable = true
             isAccessibilityHeading = true
-            accessibilityDelegate = stealthClickAccessibilityDelegate
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1038,7 +1036,6 @@ class DeviceInfoActivity : Activity() {
             null
         }
         addRow(getString(R.string.info_label_version), versionName ?: none).apply {
-            accessibilityDelegate = stealthClickAccessibilityDelegate
             setOnClickListener { handleEasterEggTap() }
         }
     }
@@ -1682,13 +1679,9 @@ class DeviceInfoActivity : Activity() {
         }
     )
 
-    private val stealthClickAccessibilityDelegate = object : View.AccessibilityDelegate() {
-        override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
-            super.onInitializeAccessibilityNodeInfo(host, info)
-            info.isClickable = false
-            info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
-        }
-    }
+    // The header and Version row intentionally stay clickable for accessibility services:
+    // TalkBack users must be able to trigger the 7-tap theme unlock too. The "secret"
+    // lives in the README (undocumented), not in hidden accessibility actions.
 
     // Homage to Android Developer Options' 7-tap Build Number unlock: tapping the header
     // or Version row 7 times unlocks the Theme row, cycles the theme, and plays a brief burst.
