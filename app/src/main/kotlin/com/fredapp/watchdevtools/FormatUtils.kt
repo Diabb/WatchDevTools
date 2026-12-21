@@ -193,6 +193,7 @@ internal fun formatCompassReading(azimuthDeg: Float?, magneticUt: Float?): Strin
 }
 
 internal fun gyroMagnitudeDps(xRadPerSec: Float, yRadPerSec: Float, zRadPerSec: Float): Float {
-    val radPerSec = sqrt((xRadPerSec * xRadPerSec + yRadPerSec * yRadPerSec + zRadPerSec * zRadPerSec).toDouble())
+    val radPerSec =
+        sqrt((xRadPerSec * xRadPerSec + yRadPerSec * yRadPerSec + zRadPerSec * zRadPerSec).toDouble())
     return Math.toDegrees(radPerSec).toFloat()
 }
