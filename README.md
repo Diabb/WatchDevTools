@@ -24,12 +24,11 @@ Watch button double-press, or one swipe away in the tile carousel.
   on demand
 - **Device diagnostics (`Info` / `Infos`)** - Pure-black AMOLED screen (`DeviceInfoActivity`,
   scrollable via the rotating bezel, preserves scroll position on live refreshes, long-press any
-  read-only row to copy its value) organized into 6 cards:
+  read-only row to copy its value) organized into 5 cards (plus a contextual **Lockdown** button
+  under the quick controls whenever ADB or custom animations are active):
     - **Network**: active transport, VPN status, Wi-Fi SSID (when location permission & location
       services are enabled), IPv4, IPv6, gateway, DNS, Private DNS (`LinkProperties`), active HTTP
-      proxy (when configured), Wi-Fi RSSI / link speed / band + channel, and MAC address (when
-      exposed by the OS)
-    - **ADB**: `WRITE_SECURE_SETTINGS` grant status and 1-tap **Lockdown** (two-tap confirmation)
+      proxy (when configured), and Wi-Fi RSSI / link speed / band + channel
     - **Battery**: level, charging status with power source (AC / USB / Wireless / Dock), power
       saver indicator (when active), health, temperature, **Thermal** throttling status + headroom
       (`PowerManager`), voltage, instant current (`mA`), and charge counter (`mAh`, when
@@ -44,11 +43,11 @@ Watch button double-press, or one swipe away in the tile carousel.
       (barometer `hPa` + estimated altitude, ambient light `lux`, compass heading + magnetic field
       `µT`, off-body wrist status, accelerometer `g`, gyroscope `°/s` — all stopped automatically in
       `onPause()`)
-    - **App**: theme switcher (**Default** / **Matrix** with live Matrix rain background /
-      **Cyberpunk**, also cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, and
-      app version
+    - **App**: `WRITE_SECURE_SETTINGS` grant status (and `ADB USB` warning when enabled), theme
+      switcher (**Default** / **Matrix** with live Matrix rain background / **Cyberpunk**, also
+      cycleable via a 7-tap Easter egg on the header), **Header IP** toggle, and app version
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and
-  Bluetooth settings, plus compact **Refresh** and **About** bottom buttons
+  Bluetooth settings, plus an **About** button at the bottom
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled
 
 ## Permissions
@@ -185,10 +184,10 @@ WatchDevTools/
 │       ├── main/
 │       │   ├── AndroidManifest.xml      # Permissions, activities, Wear OS tile service
 │       │   ├── kotlin/com/fredapp/watchdevtools/
-│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 6 diagnostic cards)
+│       │   │   ├── DeviceInfoActivity.kt      # Main Wear OS screen (quick controls + 5 diagnostic cards)
 │       │   │   ├── DevOptionsTileService.kt   # Material 3 Wear OS tile + LoadAction toggles
 │       │   │   ├── DevSettings.kt             # Themes, palettes, Settings.Global snapshot & toggles
-│       │   │   ├── FormatUtils.kt             # Pure formatters (battery, MAC, uptime, wifi channel, ~dB, vulkan, keystore, compass, barometer)
+│       │   │   ├── FormatUtils.kt             # Pure formatters (battery, uptime, wifi channel, ~dB, vulkan, keystore, compass, barometer, gyro)
 │       │   │   ├── LaunchDevOptionsActivity.kt# No-UI trampoline for allowlisted Settings actions
 │       │   │   ├── LiveSensorsMonitor.kt      # On-demand permission-free live sensor monitor (baro, light, compass, wrist, accel, gyro)
 │       │   │   ├── NetworkDiagnostics.kt      # LinkProperties / NetworkInterface address collection

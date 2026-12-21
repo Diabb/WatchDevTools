@@ -86,7 +86,6 @@ class DeviceInfoActivity : Activity() {
     private lateinit var subtitleView: TextView
     private lateinit var controlsContainer: LinearLayout
     private lateinit var contentContainer: LinearLayout
-    private lateinit var refreshButton: Button
     private lateinit var aboutButton: Button
     private var currentCard: LinearLayout? = null
     private var palette: ThemePalette = AppTheme.DEFAULT.palette()
@@ -291,20 +290,10 @@ class DeviceInfoActivity : Activity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             )
         }
-        refreshButton = actionButton(
-            label = getString(R.string.info_btn_refresh),
-            bgColor = palette.btnPrimaryBg,
-            fgColor = palette.btnPrimaryFg,
-            endMarginDp = 6,
-        ) {
-            refresh()
-        }
-        actions.addView(refreshButton)
         aboutButton = actionButton(
             label = getString(R.string.info_btn_about),
             bgColor = palette.btnSecondaryBg,
             fgColor = palette.btnSecondaryFg,
-            endMarginDp = 0,
         ) {
             openSettings(Settings.ACTION_DEVICE_INFO_SETTINGS)
         }
@@ -431,7 +420,6 @@ class DeviceInfoActivity : Activity() {
 
         renderQuickControls(flags, onText, offText, animScaleLabel)
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
-        renderAdbCard(flags)
         renderBatteryCard(none, onText)
         renderSystemCard(onText, offText)
         renderSensorsCard()
@@ -458,8 +446,6 @@ class DeviceInfoActivity : Activity() {
             cornerRadius = dp(12).toFloat()
             setStroke(dp(1), palette.badgeStroke)
         }
-        refreshButton.setTextColor(palette.btnPrimaryFg)
-        refreshButton.background = rippleBackground(palette.btnPrimaryBg, cornerRadiusDp = 20)
         aboutButton.setTextColor(palette.btnSecondaryFg)
         aboutButton.background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 20)
     }
@@ -554,6 +540,27 @@ class DeviceInfoActivity : Activity() {
             ) { openSettings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
         )
         controlsContainer.addView(shortcutRow)
+
+        if (flags.needsLockdown) {
+            val lockdownLabel = if (lockdownArmed) {
+                getString(R.string.info_lockdown_confirm)
+            } else {
+                "${getString(R.string.info_label_lockdown)} · ${getString(R.string.info_lockdown_action)}"
+            }
+            val lockdownButton = actionButton(
+                label = lockdownLabel,
+                bgColor = palette.adbOnBg,
+                fgColor = palette.adbOnFg,
+            ) { handleLockdownTap() }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = dp(6)
+                }
+            }
+            controlsContainer.addView(lockdownButton)
+        }
     }
 
     private fun renderNetworkCard(
@@ -671,29 +678,6 @@ class DeviceInfoActivity : Activity() {
                 )
             }
         }
-        netAddrs.mac?.let { mac ->
-            addRow("MAC", mac, monospace = true)
-        }
-    }
-
-    private fun renderAdbCard(flags: DevFlagsSnapshot) {
-        startCard(getString(R.string.info_section_adb))
-        addRow(
-            "WRITE_SECURE",
-            getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
-            valueColor = if (flags.hasSecurePerm) palette.statusPositive else palette.statusWarning,
-        )
-        val lockdownValue = when {
-            !flags.needsLockdown -> getString(R.string.info_lockdown_safe)
-            lockdownArmed -> getString(R.string.info_lockdown_confirm)
-            else -> getString(R.string.info_lockdown_action)
-        }
-        addRow(
-            getString(R.string.info_label_lockdown),
-            lockdownValue,
-            valueColor = if (flags.needsLockdown) palette.statusWarning else palette.statusPositive,
-            onClick = if (flags.needsLockdown) ({ handleLockdownTap() }) else null,
-        )
     }
 
     private fun renderBatteryCard(none: String, onText: String) {
@@ -894,6 +878,18 @@ class DeviceInfoActivity : Activity() {
         offText: String,
     ) {
         startCard(getString(R.string.info_section_app))
+        addRow(
+            "WRITE_SECURE",
+            getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
+            valueColor = if (flags.hasSecurePerm) palette.statusPositive else palette.statusWarning,
+        )
+        if (flags.adbUsb) {
+            addRow(
+                getString(R.string.info_label_adb_usb),
+                onText,
+                valueColor = palette.statusWarning,
+            )
+        }
         addRow(
             getString(R.string.info_label_theme),
             themeLabel(flags.theme),
@@ -1268,13 +1264,7 @@ class DeviceInfoActivity : Activity() {
     }
 
     private fun resolveWifiSsid(caps: NetworkCapabilities?, wifiInfo: WifiInfo?): String? {
-        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
-            extractSsid(liveWifiInfo)?.let { return it }
-        }
         extractSsid(wifiInfo)?.let { return it }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            extractSsid(caps?.transportInfo as? WifiInfo)?.let { return it }
-        }
         if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return null
         @Suppress("DEPRECATION")
         val legacyInfo =
@@ -1519,7 +1509,7 @@ class DeviceInfoActivity : Activity() {
         prefKey: String,
         requestCode: Int,
     ) {
-        val prefs = getPreferences(MODE_PRIVATE)
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val alreadyRequested = prefs.getBoolean(prefKey, false)
         if (alreadyRequested && !shouldShowRequestPermissionRationale(primaryPermission)) {
             try {
@@ -1862,7 +1852,6 @@ class DeviceInfoActivity : Activity() {
         label: String,
         bgColor: Int,
         fgColor: Int,
-        endMarginDp: Int,
         onClick: () -> Unit,
     ): Button =
         Button(this).apply {
@@ -1884,9 +1873,7 @@ class DeviceInfoActivity : Activity() {
                 0,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 1f,
-            ).apply {
-                marginEnd = dp(endMarginDp)
-            }
+            )
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onClick()

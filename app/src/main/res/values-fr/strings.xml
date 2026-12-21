@@ -11,11 +11,9 @@
     <string name="toast_adb_wifi_no_perm">Accordez WRITE_SECURE_SETTINGS via ADB pour le 1-clic</string>
     <string name="btn_info">Infos</string>
     <string name="info_section_network">Réseau</string>
-    <string name="info_section_adb">ADB</string>
     <string name="info_section_battery">Batterie</string>
     <string name="info_section_system">Système</string>
     <string name="info_section_app">App</string>
-    <string name="info_btn_refresh">Actualiser</string>
     <string name="info_btn_about">À propos</string>
     <string name="info_ssid_grant_location">Toucher (localisation requise)</string>
     <string name="info_ssid_location_off">Localisation désactivée</string>
@@ -70,7 +68,7 @@
     <string name="info_label_lockdown">Verrouillage</string>
     <string name="info_lockdown_action">ADB off + 1x</string>
     <string name="info_lockdown_confirm">Toucher pour confirmer</string>
-    <string name="info_lockdown_safe">Sûr</string>
+    <string name="info_label_adb_usb">ADB USB</string>
     <string name="toast_lockdown_done">Verrouillage : ADB off, animations 1x</string>
     <string name="info_label_charge">Charge</string>
     <string name="info_label_kernel">Noyau</string>
