@@ -93,6 +93,7 @@ class DevOptionsTileService : Material3TileService() {
                 toastOnRes = R.string.toast_stay_awake_on,
                 toastOffRes = R.string.toast_stay_awake_off,
             )
+
             CLICK_ANIMATIONS -> {
                 val currentScale = Settings.Global.getFloat(
                     contentResolver,
@@ -309,9 +310,9 @@ class DevOptionsTileService : Material3TileService() {
                             ComponentName(packageName, DeviceInfoActivity::class.java.name),
                             mapOf(
                                 DeviceInfoActivity.EXTRA_SCROLL_TO_INFO to
-                                    ActionBuilders.AndroidBooleanExtra.Builder()
-                                        .setValue(true)
-                                        .build(),
+                                        ActionBuilders.AndroidBooleanExtra.Builder()
+                                            .setValue(true)
+                                            .build(),
                             ),
                         ),
                     ),
