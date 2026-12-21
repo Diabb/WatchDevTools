@@ -45,9 +45,10 @@ Watch button double-press, or one swipe away in the tile carousel.
       font scale + screen timeout, NFC state + shortcut, hardware Keystore/KeyMint/StrongBox, boot
       count)
     - **App**: `WRITE_SECURE_SETTINGS` grant status (tap to copy the `pm grant` command when not
-      granted; plus `ADB USB` warning when active), theme switcher (**Default** / **Matrix** with
-      live Matrix rain background / **Cyberpunk**, also cycleable via a 7-tap Easter egg on the
-      header), **Header IP** toggle, and app version
+      granted; plus `ADB USB` warning when active), theme switcher (**Default** with staggered
+      card entrance on open / **Matrix** with live rain background + CRT scanline/vignette
+      overlay / **Cyberpunk** with drifting aurora background, also cycleable via a 7-tap
+      Easter egg on the header), **Header IP** toggle, and app version
 - **Dev Options, Wi-Fi & Bluetooth Shortcuts** - One-tap access to Developer options, Wi-Fi, and
   Bluetooth settings, plus an **About** button at the bottom
 - **Localized UI** - Supports English and French (`values-fr`) with `localeFilters` enabled

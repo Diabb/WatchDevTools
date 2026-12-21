@@ -95,6 +95,9 @@ class DeviceInfoActivity : Activity() {
     private var currentCard: LinearLayout? = null
     private var palette: ThemePalette = AppTheme.DEFAULT.palette()
     private var matrixBgView: MatrixRainBackgroundView? = null
+    private var crtOverlayView: View? = null
+    private var auroraBgView: CyberpunkAuroraBackgroundView? = null
+    private var entrancePlayed = false
     private var easterEggOverlay: EasterEggOverlayView? = null
     private var easterEggToast: Toast? = null
     private var headerTapCount = 0
@@ -440,7 +443,7 @@ class DeviceInfoActivity : Activity() {
         val flags = readDevFlagsSnapshot()
         palette = flags.theme.palette()
         applyChromeTheme()
-        updateMatrixBackground(flags.theme, flags.animScale)
+        updateThemeBackground(flags.theme, flags.animScale)
         val animScaleLabel = if (flags.animationsMixed) {
             getString(R.string.info_animations_custom)
         } else {
@@ -474,6 +477,23 @@ class DeviceInfoActivity : Activity() {
         renderBatteryCard(none, onText)
         renderSystemCard(onText, offText)
         renderAppCard(flags, none, onText, offText)
+
+        // Staggered card entrance on cold open for the non-Matrix themes (Matrix already
+        // has its rain); skipped entirely when system animations are disabled.
+        if (!entrancePlayed && flags.theme != AppTheme.MATRIX && flags.animScale > 0f) {
+            entrancePlayed = true
+            for (i in 0 until contentContainer.childCount) {
+                val child = contentContainer.getChildAt(i)
+                child.alpha = 0f
+                child.translationY = dp(10).toFloat()
+                child.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setStartDelay(i * 40L)
+                    .setDuration(220L)
+                    .start()
+            }
+        }
 
         clearPendingScrollRestore()
         if (!scrollToInfoPending && savedScrollY > 0) {
@@ -1720,8 +1740,10 @@ class DeviceInfoActivity : Activity() {
         rootFrame.removeView(current)
     }
 
-    private fun updateMatrixBackground(theme: AppTheme, animScale: Float) {
-        if (theme == AppTheme.MATRIX && isResumed && animScale > 0f) {
+    private fun updateThemeBackground(theme: AppTheme, animScale: Float) {
+        val effectsOn = isResumed && animScale > 0f
+        if (theme == AppTheme.MATRIX && effectsOn) {
+            stopAuroraBackground()
             if (matrixBgView == null) {
                 val bg = MatrixRainBackgroundView(this)
                 matrixBgView = bg
@@ -1735,16 +1757,59 @@ class DeviceInfoActivity : Activity() {
                 )
             }
             matrixBgView?.start()
+            if (crtOverlayView == null) {
+                crtOverlayView = View(this).apply {
+                    background = CrtOverlayDrawable()
+                    isClickable = false
+                    isFocusable = false
+                }
+                rootFrame.addView(
+                    crtOverlayView,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+        } else if (theme == AppTheme.CYBERPUNK && effectsOn) {
+            stopMatrixBackground()
+            if (auroraBgView == null) {
+                val bg = CyberpunkAuroraBackgroundView(this)
+                auroraBgView = bg
+                rootFrame.addView(
+                    bg,
+                    0,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            auroraBgView?.start()
         } else {
             stopMatrixBackground()
+            stopAuroraBackground()
+        }
+    }
+
+    private fun stopAuroraBackground() {
+        auroraBgView?.let {
+            auroraBgView = null
+            it.stop()
+            rootFrame.removeView(it)
         }
     }
 
     private fun stopMatrixBackground() {
-        val current = matrixBgView ?: return
-        matrixBgView = null
-        current.stop()
-        rootFrame.removeView(current)
+        matrixBgView?.let {
+            matrixBgView = null
+            it.stop()
+            rootFrame.removeView(it)
+        }
+        crtOverlayView?.let {
+            crtOverlayView = null
+            rootFrame.removeView(it)
+        }
     }
 
     private fun startCard(title: String) {
