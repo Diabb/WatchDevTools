@@ -126,4 +126,6 @@
     <string name="info_wrist_off">Off body</string>
     <string name="info_label_accel">Accel</string>
     <string name="info_label_gyro">Gyro</string>
+    <string name="toast_grant_cmd_copied">Grant command copied</string>
+    <string name="toast_sound_peak_reset">Peak reset</string>
 </resources>

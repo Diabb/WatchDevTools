@@ -28,6 +28,7 @@ internal class SoundMeter(
     private var activeRecorder: AudioRecord? = null
     private var currentSession: AtomicBoolean? = null
     private var workerThread: Thread? = null
+    private val resetPeakRequested = AtomicBoolean(false)
 
     val isRunning: Boolean
         get() = currentSession?.get() == true
@@ -50,6 +51,7 @@ internal class SoundMeter(
         lastDb = 0.0
         peakDb = 0.0
         hasSample = false
+        resetPeakRequested.set(false)
 
         val worker = Thread({
             try {
@@ -103,6 +105,9 @@ internal class SoundMeter(
                     } else {
                         SOUND_SMOOTHING_ALPHA * rawDb + (1.0 - SOUND_SMOOTHING_ALPHA) * smoothedDb
                     }
+                    if (resetPeakRequested.getAndSet(false)) {
+                        maxDb = smoothedDb
+                    }
                     if (smoothedDb > maxDb) maxDb = smoothedDb
                     val uiDb = smoothedDb
                     val uiPeak = maxDb
@@ -138,6 +143,12 @@ internal class SoundMeter(
         }
         workerThread = worker
         worker.start()
+    }
+
+    fun resetPeak() {
+        if (!isRunning) return
+        resetPeakRequested.set(true)
+        peakDb = lastDb
     }
 
     fun stop() {

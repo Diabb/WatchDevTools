@@ -54,9 +54,14 @@ import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -136,6 +141,8 @@ class DeviceInfoActivity : Activity() {
     private var liveGyroView: TextView? = null
     private var systemDetailsExpanded = false
     private var scrollToInfoPending = false
+    private var headerIpv4: String? = null
+    private var pendingScrollRestoreListener: ViewTreeObserver.OnPreDrawListener? = null
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
 
     @Volatile
@@ -211,18 +218,26 @@ class DeviceInfoActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             isVerticalScrollBarEnabled = true
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(18))
         }
 
         val isRound = resources.configuration.isScreenRound
+        val screenWidthPx = resources.displayMetrics.widthPixels
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(
-                dp(if (isRound) 18 else 14),
-                dp(if (isRound) 28 else 16),
-                dp(if (isRound) 18 else 14),
-                dp(if (isRound) 48 else 24),
-            )
+            if (isRound) {
+                val horizPx = (screenWidthPx * 0.10f).roundToInt()
+                setPadding(
+                    horizPx,
+                    (screenWidthPx * 0.14f).roundToInt(),
+                    horizPx,
+                    (screenWidthPx * 0.22f).roundToInt(),
+                )
+            } else {
+                setPadding(dp(14), dp(16), dp(14), dp(24))
+            }
         }
 
         headerView = TextView(this).apply {
@@ -233,6 +248,17 @@ class DeviceInfoActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(0, dp(2), 0, dp(2))
             isClickable = true
+            isAccessibilityHeading = true
+            accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(
+                    host: View,
+                    info: AccessibilityNodeInfo,
+                ) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.isClickable = false
+                    info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                }
+            }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -246,7 +272,9 @@ class DeviceInfoActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(10), dp(3), dp(10), dp(3))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            isClickable = true
+            isFocusable = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -255,6 +283,11 @@ class DeviceInfoActivity : Activity() {
                 bottomMargin = dp(4)
             }
             visibility = View.GONE
+            setOnClickListener {
+                val ip = headerIpv4 ?: return@setOnClickListener
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                copyToClipboard("IPv4", ip)
+            }
         }
         root.addView(subtitleView)
 
@@ -334,9 +367,23 @@ class DeviceInfoActivity : Activity() {
         }
     }
 
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_SCROLL &&
+            ev.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+        ) {
+            // Positive AXIS_SCROLL means scroll up; negate for vertical scrollBy().
+            val delta =
+                (-ev.getAxisValue(MotionEvent.AXIS_SCROLL) * ViewConfiguration.get(this).scaledVerticalScrollFactor).roundToInt()
+            scrollView.scrollBy(0, delta)
+            return true
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     override fun onPause() {
         super.onPause()
         isResumed = false
+        clearPendingScrollRestore()
         pendingAdbWifiEnable = false
         lockdownArmed = false
         headerTapCount = 0
@@ -407,9 +454,12 @@ class DeviceInfoActivity : Activity() {
         val netAddrs = collectNetworkAddresses(linkProps)
 
         if (flags.adbWifi && flags.showIpv4 && netAddrs.ipv4 != null) {
+            headerIpv4 = netAddrs.ipv4
             subtitleView.text = netAddrs.ipv4
+            subtitleView.contentDescription = "IPv4 ${netAddrs.ipv4}"
             subtitleView.visibility = View.VISIBLE
         } else {
+            headerIpv4 = null
             subtitleView.visibility = View.GONE
         }
 
@@ -420,16 +470,35 @@ class DeviceInfoActivity : Activity() {
 
         renderQuickControls(flags, onText, offText, animScaleLabel)
         renderNetworkCard(cm, caps, linkProps, netAddrs, none, onText, offText)
+        renderSensorsCard()
         renderBatteryCard(none, onText)
         renderSystemCard(onText, offText)
-        renderSensorsCard()
         renderAppCard(flags, none, onText, offText)
 
+        clearPendingScrollRestore()
         if (!scrollToInfoPending && savedScrollY > 0) {
-            scrollView.post { scrollView.scrollTo(0, savedScrollY) }
+            val observer = scrollView.viewTreeObserver
+            val listener = object : ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    clearPendingScrollRestore()
+                    scrollView.scrollTo(0, savedScrollY)
+                    return true
+                }
+            }
+            pendingScrollRestoreListener = listener
+            observer.addOnPreDrawListener(listener)
         }
         if (currentFocus == null) {
             scrollView.requestFocus()
+        }
+    }
+
+    private fun clearPendingScrollRestore() {
+        val listener = pendingScrollRestoreListener ?: return
+        pendingScrollRestoreListener = null
+        val observer = scrollView.viewTreeObserver
+        if (observer.isAlive) {
+            observer.removeOnPreDrawListener(listener)
         }
     }
 
@@ -441,11 +510,11 @@ class DeviceInfoActivity : Activity() {
             Typeface.DEFAULT_BOLD
         }
         subtitleView.setTextColor(palette.sectionAccent)
-        subtitleView.background = GradientDrawable().apply {
-            setColor(palette.badgeBg)
-            cornerRadius = dp(12).toFloat()
-            setStroke(dp(1), palette.badgeStroke)
-        }
+        subtitleView.background = rippleBackground(
+            palette.badgeBg,
+            cornerRadiusDp = 12,
+            strokeColor = palette.badgeStroke,
+        )
         aboutButton.setTextColor(palette.btnSecondaryFg)
         aboutButton.background = rippleBackground(palette.btnSecondaryBg, cornerRadiusDp = 20)
     }
@@ -468,7 +537,7 @@ class DeviceInfoActivity : Activity() {
         toggleRow.addView(
             toggleTileButton(
                 iconRes = R.drawable.ic_adb,
-                label = getString(R.string.chip_adb_wifi_short),
+                label = if (pendingAdbWifiEnable) "…" else getString(R.string.chip_adb_wifi_short),
                 contentDesc = "${getString(R.string.chip_adb_wifi_title)}, ${if (flags.adbWifi) onText else offText}",
                 isActive = flags.adbWifi,
                 activeBgColor = palette.adbOnBg,
@@ -476,6 +545,8 @@ class DeviceInfoActivity : Activity() {
                 endMarginDp = 6,
             ) {
                 toggleAdbWifi()
+            }.apply {
+                if (pendingAdbWifiEnable) alpha = 0.7f
             }
         )
         toggleRow.addView(
@@ -518,7 +589,7 @@ class DeviceInfoActivity : Activity() {
         shortcutRow.addView(
             shortcutIconButton(
                 iconRes = R.drawable.ic_wifi,
-                contentDesc = getString(R.string.btn_wifi),
+                contentDesc = "${getString(R.string.btn_wifi)}, ${if (flags.wifiOn) onText else offText}",
                 fgColor = if (flags.wifiOn) palette.sectionAccent else palette.labelMuted,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_WIFI_SETTINGS) }
@@ -526,7 +597,7 @@ class DeviceInfoActivity : Activity() {
         shortcutRow.addView(
             shortcutIconButton(
                 iconRes = R.drawable.ic_bluetooth,
-                contentDesc = getString(R.string.btn_bluetooth),
+                contentDesc = "${getString(R.string.btn_bluetooth)}, ${if (flags.bluetoothOn) onText else offText}",
                 fgColor = if (flags.bluetoothOn) palette.sectionAccent else palette.labelMuted,
                 endMarginDp = 6,
             ) { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }
@@ -627,6 +698,7 @@ class DeviceInfoActivity : Activity() {
             netAddrs.ipv6 ?: none,
             monospace = netAddrs.ipv6 != null,
             compactMono = netAddrs.ipv6 != null,
+            multilineValue = netAddrs.ipv6 != null,
         )
 
         val gateway = linkProps?.routes
@@ -637,7 +709,7 @@ class DeviceInfoActivity : Activity() {
             ?.takeIf { it.isNotEmpty() }
             ?.joinToString(", ")
         addRow(getString(R.string.info_label_gateway), gateway ?: none, monospace = gateway != null)
-        addRow("DNS", dns ?: none, monospace = dns != null)
+        addRow("DNS", dns ?: none, monospace = dns != null, multilineValue = dns != null)
         if (linkProps != null) {
             val privateDnsHost = linkProps.privateDnsServerName?.takeIf { it.isNotEmpty() }
             val privateDnsValue = when {
@@ -659,7 +731,12 @@ class DeviceInfoActivity : Activity() {
         // populating non-location metrics (rssi, linkSpeed, frequency).
         if (hasWifiMetrics) {
             if (wifiInfo.rssi in -126..-1) {
-                addRow("RSSI", "${wifiInfo.rssi}\u00A0dBm")
+                val rssiColor = when {
+                    wifiInfo.rssi >= -60 -> palette.statusPositive
+                    wifiInfo.rssi >= -75 -> palette.statusWarning
+                    else -> palette.statusDanger
+                }
+                addRow("RSSI", "${wifiInfo.rssi}\u00A0dBm", valueColor = rssiColor)
             }
             if (wifiInfo.linkSpeed > 0) {
                 addRow(getString(R.string.info_label_link), "${wifiInfo.linkSpeed}\u00A0Mbps")
@@ -734,9 +811,15 @@ class DeviceInfoActivity : Activity() {
         val currentMa = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             ?.let { normalizeBatteryCurrentMa(it) }
         if (currentMa != null) {
+            val currentColor = when {
+                currentMa > 0 -> palette.statusPositive
+                currentMa <= -300 -> palette.statusWarning
+                else -> palette.valuePrimary
+            }
             addRow(
                 getString(R.string.info_label_current),
                 formatBatteryCurrentMa(currentMa),
+                valueColor = currentColor,
                 monospace = true,
             )
         }
@@ -818,21 +901,24 @@ class DeviceInfoActivity : Activity() {
                 getString(R.string.info_label_build),
                 Build.DISPLAY,
                 monospace = true,
-                compactMono = true
+                compactMono = true,
+                multilineValue = true,
             )
             if (Build.SUPPORTED_ABIS.isNotEmpty()) {
                 addRow(
                     "ABI",
                     Build.SUPPORTED_ABIS.joinToString(", "),
                     monospace = true,
-                    compactMono = true
+                    compactMono = true,
+                    multilineValue = true,
                 )
             }
             addRow(
                 getString(R.string.info_label_kernel),
                 Os.uname().release,
                 monospace = true,
-                compactMono = true
+                compactMono = true,
+                multilineValue = true,
             )
             val refreshHz = display?.refreshRate?.roundToInt()?.takeIf { it > 0 }
             val displaySummary = buildString {
@@ -882,6 +968,13 @@ class DeviceInfoActivity : Activity() {
             "WRITE_SECURE",
             getString(if (flags.hasSecurePerm) R.string.info_granted else R.string.info_not_granted),
             valueColor = if (flags.hasSecurePerm) palette.statusPositive else palette.statusWarning,
+            onClick = if (!flags.hasSecurePerm) ({
+                copyToClipboard(
+                    label = "WRITE_SECURE",
+                    value = "adb shell pm grant $packageName android.permission.WRITE_SECURE_SETTINGS",
+                    toastText = getString(R.string.toast_grant_cmd_copied),
+                )
+            }) else null,
         )
         if (flags.adbUsb) {
             addRow(
@@ -938,12 +1031,12 @@ class DeviceInfoActivity : Activity() {
                 getString(R.string.info_thermal_moderate) to palette.statusWarning
 
             PowerManager.THERMAL_STATUS_SEVERE ->
-                getString(R.string.info_thermal_severe) to ALERT_HIGH_COLOR
+                getString(R.string.info_thermal_severe) to palette.statusDanger
 
             PowerManager.THERMAL_STATUS_CRITICAL,
             PowerManager.THERMAL_STATUS_EMERGENCY,
             PowerManager.THERMAL_STATUS_SHUTDOWN,
-                -> getString(R.string.info_thermal_critical) to ALERT_HIGH_COLOR
+                -> getString(R.string.info_thermal_critical) to palette.statusDanger
 
             else -> return
         }
@@ -993,6 +1086,13 @@ class DeviceInfoActivity : Activity() {
                 initialText,
                 valueColor = initialColor,
                 monospace = true,
+                onClick = if (running) ({
+                    soundMeter.resetPeak()
+                    if (soundMeter.hasSample) {
+                        updateSoundMeterUi(soundMeter.lastDb, soundMeter.peakDb)
+                    }
+                    Toast.makeText(this, R.string.toast_sound_peak_reset, Toast.LENGTH_SHORT).show()
+                }) else null,
             )
             val fillDrawable = GradientDrawable().apply {
                 setColor(initialColor)
@@ -1059,14 +1159,14 @@ class DeviceInfoActivity : Activity() {
             valueColor = color,
             monospace = true,
             compactMono = false,
-            interactive = false,
+            interactive = soundMeter.isRunning,
         )
         soundMeterFillDrawable?.setColor(color)
         soundMeterFillView?.scaleX = soundLevelFraction(db)
     }
 
     private fun soundLevelColor(db: Double): Int = when {
-        db >= 85.0 -> ALERT_HIGH_COLOR
+        db >= 85.0 -> palette.statusDanger
         db >= 70.0 -> palette.statusWarning
         else -> palette.statusPositive
     }
@@ -1111,8 +1211,12 @@ class DeviceInfoActivity : Activity() {
         if (sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
             sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) != null
         ) {
-            liveCompassView =
-                addRow(getString(R.string.info_label_compass), waiting, monospace = true)
+            liveCompassView = addRow(
+                getString(R.string.info_label_compass),
+                waiting,
+                monospace = true,
+                multilineValue = true,
+            )
         }
         if (sm.getDefaultSensor(Sensor.TYPE_LOW_LATENCY_OFFBODY_DETECT) != null) {
             liveWristView = addRow(getString(R.string.info_label_wrist), waiting)
@@ -1159,6 +1263,7 @@ class DeviceInfoActivity : Activity() {
         value: String,
         valueColor: Int = palette.valuePrimary,
         monospace: Boolean = true,
+        multilineValue: Boolean = false,
     ) {
         view?.text = buildRowText(
             label = getString(labelRes),
@@ -1167,6 +1272,7 @@ class DeviceInfoActivity : Activity() {
             monospace = monospace,
             compactMono = false,
             interactive = false,
+            multilineValue = multilineValue,
         )
     }
 
@@ -1190,6 +1296,7 @@ class DeviceInfoActivity : Activity() {
             liveCompassView,
             R.string.info_label_compass,
             formatCompassReading(snapshot.azimuthDeg, snapshot.magneticUt) ?: waiting,
+            multilineValue = true,
         )
         val (wristText, wristColor) = when (snapshot.onWrist) {
             true -> getString(R.string.info_wrist_on) to palette.statusPositive
@@ -1674,6 +1781,16 @@ class DeviceInfoActivity : Activity() {
         currentCard = card
     }
 
+    private fun copyToClipboard(
+        label: String,
+        value: String,
+        toastText: String = getString(R.string.toast_copied, label),
+    ) {
+        getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(this, toastText, Toast.LENGTH_SHORT).show()
+    }
+
     private fun buildRowText(
         label: String,
         value: String,
@@ -1681,8 +1798,9 @@ class DeviceInfoActivity : Activity() {
         monospace: Boolean,
         compactMono: Boolean,
         interactive: Boolean,
+        multilineValue: Boolean = false,
     ): SpannableStringBuilder {
-        val labelPart = "$label: "
+        val labelPart = if (multilineValue) "$label\n" else "$label: "
         val displayValue = if (interactive) "$value ›" else value
         return SpannableStringBuilder(labelPart + displayValue).apply {
             setSpan(
@@ -1734,6 +1852,7 @@ class DeviceInfoActivity : Activity() {
         valueColor: Int = palette.valuePrimary,
         monospace: Boolean = false,
         compactMono: Boolean = false,
+        multilineValue: Boolean = false,
         onClick: (() -> Unit)? = null,
     ): TextView {
         val styled = buildRowText(
@@ -1743,6 +1862,7 @@ class DeviceInfoActivity : Activity() {
             monospace = monospace,
             compactMono = compactMono,
             interactive = onClick != null,
+            multilineValue = multilineValue,
         )
         val tv = TextView(this).apply {
             text = styled
@@ -1751,8 +1871,8 @@ class DeviceInfoActivity : Activity() {
             if (onClick != null) {
                 background = rippleBackground(palette.interactiveRowBg, cornerRadiusDp = 10)
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(32)
-                setPadding(dp(8), dp(5), dp(8), dp(5))
+                minimumHeight = dp(42)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1771,13 +1891,7 @@ class DeviceInfoActivity : Activity() {
                 isLongClickable = true
                 setOnLongClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText(label, value))
-                    Toast.makeText(
-                        this@DeviceInfoActivity,
-                        getString(R.string.toast_copied, label),
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    copyToClipboard(label, value)
                     true
                 }
             }
@@ -1825,6 +1939,7 @@ class DeviceInfoActivity : Activity() {
                 setImageResource(iconRes)
                 imageTintList = ColorStateList.valueOf(fgColor)
                 scaleType = ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
             }
         )
@@ -1837,6 +1952,7 @@ class DeviceInfoActivity : Activity() {
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1941,7 +2057,6 @@ class DeviceInfoActivity : Activity() {
         private const val BATTERY_DETAIL_REFRESH_MS = 10_000L
         private const val THERMAL_HEADROOM_CACHE_MS = 10_000L
         private const val THERMAL_FORECAST_SEC = 10
-        private const val ALERT_HIGH_COLOR = 0xFFFF6E6E.toInt()
         private const val EASTER_EGG_TAPS = 7
         private const val EASTER_EGG_WINDOW_MS = 2_500L
     }
