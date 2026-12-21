@@ -61,6 +61,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -1724,7 +1725,11 @@ class DeviceInfoActivity : Activity() {
                 )
                 val isPowerSaveMode =
                     getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-                if (animScale > 0f && !isPowerSaveMode) {
+                val isTouchExploration =
+                    getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+                // Canvas overlay has IMPORTANT_FOR_ACCESSIBILITY_NO; route TalkBack users to
+                // the Toast path so the 7th tap announces the unlock quote instead of going silent.
+                if (animScale > 0f && !isPowerSaveMode && !isTouchExploration) {
                     showEasterEggOverlay(nextTheme, message)
                 } else {
                     showEasterEggToast(message)
