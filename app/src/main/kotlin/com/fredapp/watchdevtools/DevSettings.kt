@@ -16,6 +16,7 @@ internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
 internal const val PREFS_NAME = "watchdevtools_prefs"
 internal const val PREF_SHOW_IPV4 = "show_ipv4"
 internal const val PREF_APP_THEME = "app_theme"
+internal const val PREF_THEMES_UNLOCKED = "themes_unlocked"
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
             BatteryManager.BATTERY_PLUGGED_USB or
@@ -179,6 +180,7 @@ internal data class DevFlagsSnapshot(
     val hasSecurePerm: Boolean,
     val showIpv4: Boolean,
     val theme: AppTheme,
+    val themesUnlocked: Boolean = false,
 ) {
     val animationsCustom: Boolean
         get() = animationsMixed || animScale != 1f
@@ -190,6 +192,7 @@ internal data class DevFlagsSnapshot(
 internal fun Context.readDevFlagsSnapshot(): DevFlagsSnapshot {
     val animScales = ANIMATION_SCALE_KEYS.map { Settings.Global.getFloat(contentResolver, it, 1f) }
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val theme = AppTheme.fromKey(prefs.getString(PREF_APP_THEME, null))
     return DevFlagsSnapshot(
         adbWifi = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1,
         adbUsb = Settings.Global.getInt(contentResolver, Settings.Global.ADB_ENABLED, 0) == 1,
@@ -205,8 +208,16 @@ internal fun Context.readDevFlagsSnapshot(): DevFlagsSnapshot {
         hasSecurePerm =
             checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED,
         showIpv4 = prefs.getBoolean(PREF_SHOW_IPV4, true),
-        theme = AppTheme.fromKey(prefs.getString(PREF_APP_THEME, null)),
+        theme = theme,
+        themesUnlocked = prefs.getBoolean(PREF_THEMES_UNLOCKED, false) || theme != AppTheme.DEFAULT,
     )
+}
+
+internal fun Context.unlockThemes() {
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PREF_THEMES_UNLOCKED, true)
+        .apply()
 }
 
 internal fun Context.toggleShowIpv4(): Boolean {

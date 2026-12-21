@@ -25,6 +25,7 @@ import kotlin.math.sin
 
 private const val MATRIX_BG_FRAME_MS = 80L
 private const val EASTER_EGG_DURATION_MS = 1_400L
+private const val CRT_COLLAPSE_DURATION_MS = 900L
 private const val MATRIX_GLYPHS = "01アイウエオカキクケコサシスセソ7A9F"
 private val MATRIX_GLYPH_STRINGS = Array(MATRIX_GLYPHS.length) { MATRIX_GLYPHS[it].toString() }
 private val CYBERPUNK_GLITCH_COLORS = intArrayOf(
@@ -98,21 +99,35 @@ internal class MatrixRainBackgroundView(context: Context) : View(context) {
 }
 
 /**
- * One-shot non-interactive Canvas burst (1.4 s) allocated only on 7-tap Easter egg unlock
- * and detached immediately on finish so idle CPU/RAM cost stays zero.
+ * One-shot non-interactive Canvas effect allocated only on 7-tap unlock and detached immediately
+ * on finish so idle CPU/RAM cost stays zero.
  */
 @SuppressLint("ViewConstructor")
 internal class EasterEggOverlayView(
     context: Context,
     private val theme: AppTheme,
+    private val message: String,
     private val onFinished: () -> Unit,
 ) : View(context) {
     private val startMs = SystemClock.uptimeMillis()
+    private val durationMs =
+        if (theme == AppTheme.DEFAULT) CRT_COLLAPSE_DURATION_MS else EASTER_EGG_DURATION_MS
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP,
             13f,
+            resources.displayMetrics,
+        )
+    }
+    private val scrimPaint = Paint()
+    private val crtPaint = Paint().apply { color = 0xFFFFFFFF.toInt() }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            12f,
             resources.displayMetrics,
         )
     }
@@ -125,46 +140,84 @@ internal class EasterEggOverlayView(
     override fun onDraw(canvas: Canvas) {
         if (stopped) return
         val elapsed = SystemClock.uptimeMillis() - startMs
-        if (elapsed >= EASTER_EGG_DURATION_MS) {
+        if (elapsed >= durationMs) {
             stopped = true
             post(onFinished)
             return
         }
-        val progress = elapsed.toFloat() / EASTER_EGG_DURATION_MS
+        val progress = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
         val alphaScale = if (progress > 0.7f) (1f - progress) / 0.3f else 1f
         val w = width.toFloat()
         val h = height.toFloat()
+        val cy = h / 2f
 
-        if (theme == AppTheme.MATRIX) {
-            val cols = 14
-            val colW = w / cols
-            val step = paint.textSize * 1.15f
-            for (c in 0 until cols) {
-                val speed = 0.7f + (c * 37 % 10) * 0.08f
-                val headY = ((elapsed * 0.42f * speed + c * 67f) % (h + step * 6)) - step * 2
-                for (t in 0..5) {
-                    val y = headY - t * step
-                    if (y < -step || y > h + step) continue
-                    val glyphIdx = ((elapsed / 70L).toInt() + c * 7 + t * 13) and 0x1F
-                    val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
-                    paint.color = if (t == 0) 0xFFD7FFE2.toInt() else 0xFF00E676.toInt()
-                    paint.alpha = (((1f - t / 6f) * 210f) * alphaScale).toInt().coerceIn(0, 255)
-                    canvas.drawText(ch, c * colW + colW * 0.2f, y, paint)
+        when (theme) {
+            AppTheme.MATRIX -> {
+                val cols = 14
+                val colW = w / cols
+                val step = paint.textSize * 1.15f
+                for (c in 0 until cols) {
+                    val speed = 0.7f + (c * 37 % 10) * 0.08f
+                    val headY = ((elapsed * 0.42f * speed + c * 67f) % (h + step * 6)) - step * 2
+                    for (t in 0..5) {
+                        val y = headY - t * step
+                        if (y < -step || y > h + step) continue
+                        val glyphIdx = ((elapsed / 70L).toInt() + c * 7 + t * 13) and 0x1F
+                        val ch = MATRIX_GLYPH_STRINGS[glyphIdx % MATRIX_GLYPH_STRINGS.size]
+                        paint.color = if (t == 0) 0xFFD7FFE2.toInt() else 0xFF00E676.toInt()
+                        paint.alpha = (((1f - t / 6f) * 210f) * alphaScale).toInt().coerceIn(0, 255)
+                        canvas.drawText(ch, c * colW + colW * 0.2f, y, paint)
+                    }
                 }
             }
-        } else {
-            val tick = (elapsed / 60L).toInt()
-            for (i in 0 until 8) {
-                val seed = tick * 31 + i * 17
-                val y = ((seed * 53) % height.coerceAtLeast(1)).toFloat()
-                val barH = (4 + (seed % 10)).toFloat()
-                val x = ((seed * 29) % (width / 2).coerceAtLeast(1)).toFloat()
-                val barW = w * (0.35f + (seed % 5) * 0.12f)
-                paint.color = CYBERPUNK_GLITCH_COLORS[i % CYBERPUNK_GLITCH_COLORS.size]
-                paint.alpha = (165f * alphaScale).toInt().coerceIn(0, 255)
-                canvas.drawRect(x, y, (x + barW).coerceAtMost(w), y + barH, paint)
+
+            AppTheme.CYBERPUNK -> {
+                val tick = (elapsed / 60L).toInt()
+                for (i in 0 until 8) {
+                    val seed = tick * 31 + i * 17
+                    val y = ((seed * 53) % height.coerceAtLeast(1)).toFloat()
+                    val barH = (4 + (seed % 10)).toFloat()
+                    val x = ((seed * 29) % (width / 2).coerceAtLeast(1)).toFloat()
+                    val barW = w * (0.35f + (seed % 5) * 0.12f)
+                    paint.color = CYBERPUNK_GLITCH_COLORS[i % CYBERPUNK_GLITCH_COLORS.size]
+                    paint.alpha = (165f * alphaScale).toInt().coerceIn(0, 255)
+                    canvas.drawRect(x, y, (x + barW).coerceAtMost(w), y + barH, paint)
+                }
+            }
+
+            AppTheme.DEFAULT -> {
+                scrimPaint.color = 0xFF000000.toInt()
+                scrimPaint.alpha = (220f * alphaScale).toInt().coerceIn(0, 255)
+                canvas.drawRect(0f, 0f, w, h, scrimPaint)
+                crtPaint.alpha = (235f * alphaScale).toInt().coerceIn(0, 255)
+                when {
+                    progress < 0.35f -> {
+                        val t = progress / 0.35f
+                        val halfH = maxOf(1.5f, cy * (1f - t))
+                        canvas.drawRect(0f, cy - halfH, w, cy + halfH, crtPaint)
+                    }
+
+                    progress < 0.55f -> {
+                        val t = (progress - 0.35f) / 0.20f
+                        val halfW = maxOf(3f, (w / 2f) * (1f - t))
+                        canvas.drawRect(w / 2f - halfW, cy - 1.5f, w / 2f + halfW, cy + 1.5f, crtPaint)
+                    }
+                }
             }
         }
+
+        val bandH = textPaint.textSize * 2.4f
+        scrimPaint.color = 0xFF000000.toInt()
+        scrimPaint.alpha = (195f * alphaScale).toInt().coerceIn(0, 255)
+        canvas.drawRect(0f, cy - bandH / 2f, w, cy + bandH / 2f, scrimPaint)
+        textPaint.color = when (theme) {
+            AppTheme.MATRIX -> 0xFFE8FFF0.toInt()
+            AppTheme.CYBERPUNK -> 0xFF00F0FF.toInt()
+            AppTheme.DEFAULT -> 0xFFF1F3F4.toInt()
+        }
+        textPaint.alpha = (255f * alphaScale).toInt().coerceIn(0, 255)
+        val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+        canvas.drawText(message, w / 2f, baseline, textPaint)
         postInvalidateOnAnimation()
     }
 }
