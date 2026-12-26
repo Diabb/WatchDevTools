@@ -12,11 +12,15 @@ import android.provider.Settings
 import android.widget.Toast
 
 internal const val SETTING_ADB_WIFI_ENABLED = "adb_wifi_enabled"
+// Wear OS disables Wi-Fi via WearWifiMediator (OFF_NO_REQUESTS) when BT proxy is connected;
+// setting this Developer Options key to 1 keeps Wi-Fi up for wireless ADB.
+internal const val SETTING_CW_DISABLE_WIFI_MEDIATOR = "cw_disable_wifimediator"
 internal const val ADB_WIFI_VERIFY_DELAY_MS = 400L
 internal const val PREFS_NAME = "watchdevtools_prefs"
 internal const val PREF_SHOW_IPV4 = "show_ipv4"
 internal const val PREF_APP_THEME = "app_theme"
 internal const val PREF_THEMES_UNLOCKED = "themes_unlocked"
+internal const val PREF_WIFI_MEDIATOR_OVERRIDDEN = "wifi_mediator_overridden"
 internal const val STAY_AWAKE_PLUGGED_ALL =
     BatteryManager.BATTERY_PLUGGED_AC or
             BatteryManager.BATTERY_PLUGGED_USB or
@@ -282,10 +286,32 @@ internal fun Context.cycleAnimationScales(currentScale: Float): Boolean {
     }
 }
 
+internal fun Context.disableWifiMediatorForAdb() {
+    val current = Settings.Global.getInt(contentResolver, SETTING_CW_DISABLE_WIFI_MEDIATOR, 0)
+    if (current != 0) return
+    Settings.Global.putInt(contentResolver, SETTING_CW_DISABLE_WIFI_MEDIATOR, 1)
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(PREF_WIFI_MEDIATOR_OVERRIDDEN, true)
+        .apply()
+}
+
+internal fun Context.restoreWifiMediatorIfOverridden() {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    if (!prefs.getBoolean(PREF_WIFI_MEDIATOR_OVERRIDDEN, false)) return
+    try {
+        Settings.Global.putInt(contentResolver, SETTING_CW_DISABLE_WIFI_MEDIATOR, 0)
+        prefs.edit().remove(PREF_WIFI_MEDIATOR_OVERRIDDEN).apply()
+    } catch (_: SecurityException) {
+        // Keep the override flag so the setting is restored once permission is available again.
+    }
+}
+
 internal fun Context.applyLockdown(): Boolean =
     try {
         Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
         Settings.Global.putInt(contentResolver, Settings.Global.ADB_ENABLED, 0)
+        restoreWifiMediatorIfOverridden()
         for (key in ANIMATION_SCALE_KEYS) {
             Settings.Global.putFloat(contentResolver, key, 1f)
         }

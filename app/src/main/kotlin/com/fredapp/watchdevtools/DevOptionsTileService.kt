@@ -105,6 +105,9 @@ class DevOptionsTileService : Material3TileService() {
         }
 
         val flags = readDevFlagsSnapshot()
+        if (!flags.adbWifi) {
+            restoreWifiMediatorIfOverridden()
+        }
         val onText = getString(R.string.status_on)
         val offText = getString(R.string.status_off)
         val animScaleShort = if (flags.animationsMixed) "~" else formatAnimScale(flags.animScale)
@@ -367,11 +370,16 @@ class DevOptionsTileService : Material3TileService() {
     private suspend fun toggleAdbWifi() {
         val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
         val next = if (current != 0) 0 else 1
-        if (next == 1 && Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) == 0) {
+        if (next == 1 && !hasConnectedWifiTransport()) {
             Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
             return
         }
         try {
+            if (next == 1) {
+                disableWifiMediatorForAdb()
+            } else {
+                restoreWifiMediatorIfOverridden()
+            }
             Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
             if (next == 1) {
                 // AdbDebuggingManager validates Wi-Fi / trusted AP asynchronously and resets
@@ -390,9 +398,12 @@ class DevOptionsTileService : Material3TileService() {
                     pendingVerifyTask = resumeTask
                     mainHandler.postDelayed(resumeTask, ADB_WIFI_VERIFY_DELAY_MS)
                 }
-                if (isServiceDestroyed) return
                 val stayedOn =
                     Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+                if (!stayedOn) {
+                    restoreWifiMediatorIfOverridden()
+                }
+                if (isServiceDestroyed) return
                 Toast.makeText(
                     this,
                     if (stayedOn) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_needs_wifi,

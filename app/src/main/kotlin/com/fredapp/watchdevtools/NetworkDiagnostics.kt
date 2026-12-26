@@ -89,6 +89,21 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     )
 }
 
+@Suppress("DEPRECATION")
+internal fun Context.hasConnectedWifiTransport(): Boolean {
+    val cm = getSystemService(ConnectivityManager::class.java) ?: return false
+    val active = cm.activeNetwork
+    if (cm.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) {
+        return true
+    }
+    // An unvalidated local-only AP can stay off activeNetwork when BT proxy is default,
+    // even though wireless ADB works over it.
+    return cm.allNetworks.any { network ->
+        network != active &&
+            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+}
+
 internal fun Context.localWifiIpv4(): String? {
     val cm = getSystemService(ConnectivityManager::class.java)
     val activeNetwork = cm?.activeNetwork
