@@ -182,6 +182,9 @@ class DeviceInfoActivity : Activity() {
         if (!pendingAdbWifiEnable) return@Runnable
         pendingAdbWifiEnable = false
         val stayedOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+        if (!stayedOn) {
+            restoreWifiMediatorIfOverridden()
+        }
         Toast.makeText(
             this,
             if (stayedOn) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_needs_wifi,
@@ -202,6 +205,7 @@ class DeviceInfoActivity : Activity() {
             ) {
                 pendingAdbWifiEnable = false
                 mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+                restoreWifiMediatorIfOverridden()
                 Toast.makeText(
                     this@DeviceInfoActivity,
                     R.string.toast_adb_wifi_needs_wifi,
@@ -1555,12 +1559,17 @@ class DeviceInfoActivity : Activity() {
 
         val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
         val next = if (current != 0) 0 else 1
-        if (next == 1 && Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) == 0) {
+        if (next == 1 && !hasActiveWifiTransport()) {
             Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
             openSettings(Settings.ACTION_WIFI_SETTINGS)
             return
         }
         try {
+            if (next == 1) {
+                disableWifiMediatorForAdb()
+            } else {
+                restoreWifiMediatorIfOverridden()
+            }
             Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
             if (next == 1) {
                 pendingAdbWifiEnable = true

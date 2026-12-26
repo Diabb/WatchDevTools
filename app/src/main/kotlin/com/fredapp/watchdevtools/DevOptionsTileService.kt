@@ -367,11 +367,16 @@ class DevOptionsTileService : Material3TileService() {
     private suspend fun toggleAdbWifi() {
         val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
         val next = if (current != 0) 0 else 1
-        if (next == 1 && Settings.Global.getInt(contentResolver, Settings.Global.WIFI_ON, 0) == 0) {
+        if (next == 1 && !hasActiveWifiTransport()) {
             Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
             return
         }
         try {
+            if (next == 1) {
+                disableWifiMediatorForAdb()
+            } else {
+                restoreWifiMediatorIfOverridden()
+            }
             Settings.Global.putInt(contentResolver, SETTING_ADB_WIFI_ENABLED, next)
             if (next == 1) {
                 // AdbDebuggingManager validates Wi-Fi / trusted AP asynchronously and resets
@@ -393,6 +398,9 @@ class DevOptionsTileService : Material3TileService() {
                 if (isServiceDestroyed) return
                 val stayedOn =
                     Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+                if (!stayedOn) {
+                    restoreWifiMediatorIfOverridden()
+                }
                 Toast.makeText(
                     this,
                     if (stayedOn) R.string.toast_adb_wifi_on else R.string.toast_adb_wifi_needs_wifi,

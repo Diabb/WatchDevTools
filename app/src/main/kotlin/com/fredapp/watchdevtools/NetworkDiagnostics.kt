@@ -89,17 +89,19 @@ internal fun collectNetworkAddresses(linkProps: LinkProperties?): NetworkAddress
     )
 }
 
+internal fun Context.hasActiveWifiTransport(): Boolean {
+    val cm = getSystemService(ConnectivityManager::class.java)
+    return cm?.getNetworkCapabilities(cm.activeNetwork)
+        ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+}
+
 internal fun Context.localWifiIpv4(): String? {
     val cm = getSystemService(ConnectivityManager::class.java)
-    val activeNetwork = cm?.activeNetwork
-    val wifiLinkProps =
-        if (cm?.getNetworkCapabilities(activeNetwork)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        ) {
-            cm.getLinkProperties(activeNetwork)
-        } else {
-            null
-        }
+    val wifiLinkProps = if (hasActiveWifiTransport()) {
+        cm?.getLinkProperties(cm.activeNetwork)
+    } else {
+        null
+    }
     return collectNetworkAddresses(wifiLinkProps).ipv4
 }
 
