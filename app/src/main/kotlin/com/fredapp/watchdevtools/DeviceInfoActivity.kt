@@ -200,17 +200,18 @@ class DeviceInfoActivity : Activity() {
     // when Wi-Fi disconnects or rejects an untrusted network), so observe Settings.Global live.
     private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
-            if (pendingAdbWifiEnable &&
-                Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 0
-            ) {
-                pendingAdbWifiEnable = false
-                mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+            val adbWifiOn = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0) == 1
+            if (!adbWifiOn) {
+                if (pendingAdbWifiEnable) {
+                    pendingAdbWifiEnable = false
+                    mainHandler.removeCallbacks(verifyAdbWifiRunnable)
+                    Toast.makeText(
+                        this@DeviceInfoActivity,
+                        R.string.toast_adb_wifi_needs_wifi,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
                 restoreWifiMediatorIfOverridden()
-                Toast.makeText(
-                    this@DeviceInfoActivity,
-                    R.string.toast_adb_wifi_needs_wifi,
-                    Toast.LENGTH_SHORT,
-                ).show()
             }
             scheduleRefresh()
         }
@@ -438,6 +439,9 @@ class DeviceInfoActivity : Activity() {
         val onText = getString(R.string.status_on)
         val offText = getString(R.string.status_off)
         val flags = readDevFlagsSnapshot()
+        if (!flags.adbWifi && !pendingAdbWifiEnable) {
+            restoreWifiMediatorIfOverridden()
+        }
         val isPowerSaveMode = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
         palette = flags.theme.palette()
         applyChromeTheme()
@@ -1559,7 +1563,7 @@ class DeviceInfoActivity : Activity() {
 
         val current = Settings.Global.getInt(contentResolver, SETTING_ADB_WIFI_ENABLED, 0)
         val next = if (current != 0) 0 else 1
-        if (next == 1 && !hasActiveWifiTransport()) {
+        if (next == 1 && !hasConnectedWifiTransport()) {
             Toast.makeText(this, R.string.toast_adb_wifi_needs_wifi, Toast.LENGTH_SHORT).show()
             openSettings(Settings.ACTION_WIFI_SETTINGS)
             return

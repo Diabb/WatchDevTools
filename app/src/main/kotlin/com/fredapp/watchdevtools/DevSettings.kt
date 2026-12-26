@@ -299,8 +299,12 @@ internal fun Context.disableWifiMediatorForAdb() {
 internal fun Context.restoreWifiMediatorIfOverridden() {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     if (!prefs.getBoolean(PREF_WIFI_MEDIATOR_OVERRIDDEN, false)) return
-    Settings.Global.putInt(contentResolver, SETTING_CW_DISABLE_WIFI_MEDIATOR, 0)
-    prefs.edit().remove(PREF_WIFI_MEDIATOR_OVERRIDDEN).apply()
+    try {
+        Settings.Global.putInt(contentResolver, SETTING_CW_DISABLE_WIFI_MEDIATOR, 0)
+        prefs.edit().remove(PREF_WIFI_MEDIATOR_OVERRIDDEN).apply()
+    } catch (_: SecurityException) {
+        // Keep the override flag so the setting is restored once permission is available again.
+    }
 }
 
 internal fun Context.applyLockdown(): Boolean =
