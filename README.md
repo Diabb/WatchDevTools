@@ -74,7 +74,7 @@ Install it on a Wear OS watch with wireless debugging:
 ```bash
 adb pair WATCH_IP:PAIRING_PORT
 adb connect WATCH_IP:DEBUG_PORT
-adb install -r WatchDevTools-1.1.0.apk
+adb install -r WatchDevTools-1.1.1.apk
 ```
 
 Optional: enable 1-tap `ADB Wi-Fi` and `Stay awake` toggling by granting `WRITE_SECURE_SETTINGS`
@@ -167,7 +167,7 @@ release attaches the signed APK and `SHA256SUMS.txt`.
 Before tagging a release:
 
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts`
-2. Tag and push (`git tag v1.1.0 && git push origin v1.1.0`)
+2. Tag and push (`git tag v1.1.1 && git push origin v1.1.1`)
 
 ## Project Structure
 
@@ -244,7 +244,7 @@ WatchDevTools/
 ## Package
 
 - **Application ID:** `com.fredapp.watchdevtools`
-- **Version:** 1.1.0
+- **Version:** 1.1.1
 - **Namespace:** `com.fredapp.watchdevtools`
 
 ## License
